@@ -37,9 +37,10 @@ test('100 seeded maps connected, valid distinct randomized spawns', () => {
     assert.equal(maps.size, 100);
     assert.equal(spawns.size, 100);
 });
-test('SDK v3 removes independent turret and copies observations', () => {
+test('SDK v4 removes independent turret and copies observations', () => {
     let s = A.create(), o = A.observe(s, 0);
-    assert.equal(o.version, 3);
+    assert.equal(o.version, 4);
+    assert.equal(o.timeLeft, 90);
     assert.equal(o.self.turret, undefined);
     o.self.hp = 0;
     o.walls[0].x = -1;
@@ -148,10 +149,27 @@ test('fixed-step match and replay identical', () => {
 });
 test('time limit with multiple survivors is draw', () => {
     let s = A.create({ maxTicks: 60 });
+    assert.equal(A.observe(s, 1).timeLeft, 2);
     while (!s.done)
         A.step(s, [{}, {}]);
     assert.equal(s.tick, 60);
     assert.equal(s.winner, null);
+    assert.equal(A.observe(s, 1).timeLeft, 0);
+});
+test('unlimited matches outlast the default clock and still end on elimination', () => {
+    const s = A.create({ seed: 5, maxTicks: 0 });
+    assert.equal(A.observe(s, 0).timeLeft, null);
+    for (let i = 0; i <= C.maxTicks; i++) A.step(s);
+    assert.equal(s.tick, 2701);
+    assert.equal(s.done, false);
+    assert.equal(A.observe(s, 1).timeLeft, null);
+    s.walls = [];
+    Object.assign(s.tanks[0], { x: 100, y: 100, angle: 0, skill: 'laser' });
+    Object.assign(s.tanks[1], { x: 300, y: 100 });
+    A.step(s, [{ fire: true }]);
+    assert.equal(s.done, true);
+    assert.equal(s.reason, 'elimination');
+    assert.equal(s.winner, 0);
 });
 test('seeded spawn windows include boundaries, skip full arena and resume on schedule', () => {
     const first = new Set(), gaps = new Set();
@@ -182,12 +200,15 @@ test('seeded spawn windows include boundaries, skip full arena and resume on sch
 test('continuous fire exceeds five simultaneous shells while respecting cooldown and TTL', () => {
     const s = open();
     s.walls = [];
+    assert.equal(C.cooldown, 9);
+    assert.equal(C.cooldown / C.hz, 0.3);
+    assert.equal(C.cooldown % C.decisionEvery, 0);
     for (let i = 0; i < 301; i++) {
         A.step(s, [{ fire: true }]);
-        assert.equal(s.tanks[0].shots, Math.floor(i / 12) + 1);
+        assert.equal(s.tanks[0].shots, Math.floor(i / 9) + 1);
         assert(s.bullets.every(b => b.age < 240 && b.age + b.ttl === 240));
     }
-    assert.equal(s.bullets.length, 20);
+    assert.equal(s.bullets.length, 27);
     assert(!('maxShells' in A.observe(s, 0).constants));
     for (let i = 0; i < 240; i++)
         A.step(s);
@@ -275,10 +296,10 @@ test('tanks cannot cross walls or each other, equal-distance pickup stays neutra
         A.step(s, [{ throttle: -1 }]);
     assert(s.tanks[0].x >= 9 + C.radius);
 });
-test('v3 headless replay is deterministic beyond the first two pickup windows', () => {
+test('v4 headless replay is deterministic beyond the first two pickup windows', () => {
     const files = Array(4).fill(path.join(__dirname, '../bots/template.js'));
     const a = match(files, { seed: 928, maxTicks: 1210, record: true });
-    assert.equal(a.replay.version, 3);
+    assert.equal(a.replay.version, 4);
     assert.equal(a.replay.frames.length, 404);
     const s = A.create(a.replay), other = A.create(a.replay);
     while (!s.done) {

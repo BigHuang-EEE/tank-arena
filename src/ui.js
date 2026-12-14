@@ -2,7 +2,10 @@
 const $ = id => document.getElementById(id), canvas = $('arena'), ctx = canvas.getContext('2d'), A = Arena, C = A.C, colors = ['#16836b', '#8850be', '#287ac7', '#d67824'];
 const bots = new Map(Object.entries(BUILTINS));
 const keys = new Set();
+const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 1024;
+let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
 let mouseDown = false, fireTap = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'rookie'], faults = [];
+const inSeries = () => !replay && $('mode').value === 'endless';
 const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
@@ -23,7 +26,7 @@ function renderSlots() {
         sel.value = choices[i] || 'scout';
         sel.onchange = () => {
             choices[i] = sel.value;
-            safeSetup();
+            resetSeries();
         };
         row.append(dot, sel);
         $('slots').append(row);
@@ -58,7 +61,13 @@ function freshSeed() {
     crypto.getRandomValues(n);
     $('seed').value = n[0];
 }
+function resetSeries() {
+    roundsPlayed = 0;
+    wins = selected().map(() => 0);
+    safeSetup();
+}
 function setup(rep = null) {
+    nextRoundAt = null;
     running = false;
     started = false;
     acc = 0;
@@ -124,7 +133,10 @@ function tick() {
                     return {};
                 }
             });
-            frames.push(actions.map(A.clean));
+            // Discard an incomplete recording without ending the unlimited match.
+            if (frames?.length === maxReplayFrames)
+                frames = null;
+            frames?.push(actions.map(A.clean));
         }
     }
     A.step(state, actions);
@@ -136,10 +148,18 @@ function tick() {
             log(`${state.tanks[e.target].name} 出局`);
     }
     if (state.done) {
+        lastReplay = replay || { ...initial, frames };
+        if (inSeries()) {
+            roundsPlayed++;
+            if (state.winner !== null)
+                wins[state.winner]++;
+            if (running)
+                nextRoundAt = last + roundDelay;
+        }
         running = false;
         let w = state.winner === null ? '平局' : `${state.tanks[state.winner].name} 获胜`;
         $('winner').textContent = w;
-        $('status').textContent = '比赛结束';
+        $('status').textContent = nextRoundAt === null ? '比赛结束' : `${w}，即将开始下一局`;
         log(w);
     }
 }
@@ -238,8 +258,10 @@ function draw() {
     effects.draw();
 }
 function updateScores() {
-    let remain = Math.max(0, Math.ceil((state.maxTicks - state.tick) / C.hz));
-    $('clock').textContent = `${String(Math.floor(remain / 60)).padStart(2, '0')}:${String(remain % 60).padStart(2, '0')}`;
+    const seconds = state.maxTicks === 0 ? Math.floor(state.tick / C.hz) : Math.ceil((state.maxTicks - state.tick) / C.hz);
+    $('clock').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    $('round').hidden = !inSeries();
+    $('round').textContent = `第 ${roundsPlayed + (state.done ? 0 : 1)} 局`;
     $('scores').replaceChildren();
     for (let t of state.tanks) {
         let el = document.createElement('div');
@@ -251,7 +273,14 @@ function updateScores() {
         name.style.color = colors[t.id];
         let hp = document.createElement('span');
         hp.textContent = t.alive ? (t.skill ? skillNames[t.skill] : t.chainLeft ? '连环激光发射中' : '存活') : 'OUT';
-        title.append(name, hp);
+        title.append(name);
+        if (inSeries()) {
+            const count = document.createElement('span');
+            count.className = 'wins';
+            count.textContent = `胜场 ${wins[t.id]}`;
+            title.append(count);
+        }
+        title.append(hp);
         let bar = document.createElement('div');
         bar.className = 'health';
         bar.style.background = t.alive ? colors[t.id] : '';
@@ -266,7 +295,10 @@ function loop(now) {
     let dt = Math.min(100, now - (last || now));
     last = now;
     const fading = effects.advance(dt);
-    if (running) {
+    // Use the animation clock for the intermission, independent of simulation speed.
+    if (nextRoundAt !== null && now >= nextRoundAt)
+        start();
+    else if (running) {
         acc += dt * +$('speed').value;
         let n = 0;
         while (acc >= 1000 / C.hz && n++ < 16 && !state.done) {
@@ -282,37 +314,53 @@ function loop(now) {
     requestAnimationFrame(loop);
 }
 function start() {
-    if (!started || state.done) {
-        const speed = $('speed').value;
-        if (!safeSetup(replay))
-            return;
-        $('speed').value = speed;
-        started = true;
-    }
+    if (!$('lockSeed').checked)
+        freshSeed();
+    const speed = $('speed').value;
+    if (!safeSetup())
+        return;
+    $('speed').value = speed;
+    started = true;
     running = true;
     $('status').textContent = '比赛进行中';
     $('pause').textContent = '暂停';
     canvas.focus({ preventScroll: true });
     log('比赛开始');
 }
-$('start').onclick = () => {
-    replay = null;
-    started = false;
-    if (!$('lockSeed').checked)
-        freshSeed();
-    start();
-};
-$('pause').onclick = () => {
-    if (!started || state.done)
+function cancelNextRound() {
+    if (nextRoundAt === null)
         return;
-    running = !running;
+    nextRoundAt = null;
+    $('status').textContent = '连战已暂停';
+    $('pause').textContent = '继续';
+}
+function pause() {
+    cancelNextRound();
+    if (!running)
+        return;
+    running = false;
     fireTap = false;
-    if (running)
-        canvas.focus({ preventScroll: true });
-    $('pause').textContent = running ? '暂停' : '继续';
-    $('status').textContent = running ? '比赛进行中' : '已暂停';
+    $('pause').textContent = '继续';
+    $('status').textContent = '已暂停';
+}
+$('start').onclick = start;
+$('pause').onclick = () => {
+    if (running || nextRoundAt !== null)
+        return pause();
+    if (!started)
+        return;
+    if (state.done) {
+        if (inSeries())
+            start();
+        return;
+    }
+    running = true;
+    canvas.focus({ preventScroll: true });
+    $('pause').textContent = '暂停';
+    $('status').textContent = replay ? '正在回放' : '比赛进行中';
 };
 $('step').onclick = () => {
+    cancelNextRound();
     if (state.done)
         return;
     started = true;
@@ -327,18 +375,19 @@ $('step').onclick = () => {
 $('reset').onclick = () => {
     if (!$('lockSeed').checked)
         freshSeed();
-    safeSetup();
+    resetSeries();
 };
 $('count').onchange = () => {
     renderSlots();
     $('batch').textContent = `运行 ${+$('count').value === 4 ? 8 : 6} 场 AI 对局`;
-    safeSetup();
+    resetSeries();
 };
+$('lockSeed').onchange = $('seed').oninput = cancelNextRound;
 $('seed').onchange = () => {
     $('lockSeed').checked = true;
     safeSetup();
 };
-$('seconds').onchange = () => safeSetup();
+$('mode').onchange = $('seconds').onchange = resetSeries;
 window.addEventListener('keydown', e => {
     let k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k) && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement.tagName)) {
@@ -365,12 +414,18 @@ canvas.onpointerdown = e => {
 };
 window.addEventListener('pointerup', () => mouseDown = false);
 window.addEventListener('pointercancel', () => mouseDown = false);
-$('speed').onchange = () => canvas.focus({ preventScroll: true });
+$('speed').onchange = () => {
+    cancelNextRound();
+    canvas.focus({ preventScroll: true });
+};
 $('rules').onclick = () => {
-    if (running) $('pause').onclick();
+    pause();
     $('guide').showModal();
 };
-$('upload').onclick = () => $('botfile').click();
+$('upload').onclick = () => {
+    cancelNextRound();
+    $('botfile').click();
+};
 $('botfile').onchange = async (e) => {
     let f = e.target.files[0];
     if (!f)
@@ -388,7 +443,7 @@ $('botfile').onchange = async (e) => {
         let slot = document.querySelectorAll('.slot select')[1];
         slot.value = name;
         choices[1] = name;
-        safeSetup();
+        resetSeries();
         $('status').textContent = '已导入 ' + name;
     }
     catch (err) {
@@ -405,22 +460,33 @@ function download(name, data) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 $('save').onclick = () => {
-    if (!state.done) {
-        $('status').textContent = '请在比赛结束后导出完整回放';
+    if (!lastReplay?.frames) {
+        $('status').textContent = lastReplay ? '最近一局超出回放帧数上限，无法导出' : '请在比赛结束后导出完整回放';
         return;
     }
-    download('tank-replay-' + initial.seed + '.json', replay || { ...initial, frames });
+    download('tank-replay-' + lastReplay.seed + '.json', lastReplay);
 };
-$('load').onclick = () => $('replayfile').click();
+$('load').onclick = () => {
+    pause();
+    $('replayfile').click();
+};
 $('replayfile').onchange = async (e) => {
+    pause();
     try {
         let f = e.target.files[0];
         if (!f)
             return;
+        if (f.size > maxReplayBytes)
+            throw Error('回放文件超过 8 MiB');
         let r = JSON.parse(await f.text());
         if (r?.version !== A.VERSION)
-            throw Error('只支持 v3 回放，旧回放请用原版本打开');
-        if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 4 || r.players.some(x => typeof x !== 'string') || !Number.isInteger(r.seed) || !Number.isInteger(r.maxTicks) || r.maxTicks < 1 || r.maxTicks > 18000 || !Array.isArray(r.frames) || r.frames.length > Math.ceil(r.maxTicks / C.decisionEvery) || r.frames.some(a => !Array.isArray(a) || a.length !== r.players.length))
+            throw Error(`只支持 v${A.VERSION} 回放，旧回放请用原版本打开`);
+        if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 4 || r.players.some(x => typeof x !== 'string')
+            || !Number.isSafeInteger(r.seed) || !Number.isInteger(r.maxTicks) || r.maxTicks < 0 || r.maxTicks > 18000)
+            throw Error('回放格式不正确');
+        const limit = r.maxTicks === 0 ? maxReplayFrames : Math.ceil(r.maxTicks / C.decisionEvery);
+        if (!Array.isArray(r.frames) || r.frames.length > limit
+            || r.frames.some(a => !Array.isArray(a) || a.length !== r.players.length))
             throw Error('回放格式不正确');
         const check = A.create(r);
         for (const frame of r.frames) {
@@ -429,7 +495,8 @@ $('replayfile').onchange = async (e) => {
         }
         if (!check.done) throw Error('回放缺少决策帧');
         if (safeSetup(r)) {
-            $('seed').value = r.seed;
+            if (!$('lockSeed').checked)
+                $('seed').value = r.seed;
             running = true;
             started = true;
             $('status').textContent = '正在回放';
@@ -441,17 +508,16 @@ $('replayfile').onchange = async (e) => {
     e.target.value = '';
 };
 $('batch').onclick = async () => {
+    cancelNextRound();
     let ks = selected();
     if (ks.includes('human')) {
         $('batchout').textContent = '请将全部席位切换为 AI。';
         return;
     }
-    running = false;
-    if (started && !state.done) {
-        $('status').textContent = '已暂停';
-        $('pause').textContent = '继续';
-    }
-    const base = Number($('seed').value), limit = +$('seconds').value * C.hz, rounds = ks.length === 4 ? 8 : 6;
+    pause();
+    const seconds = +$('seconds').value;
+    const base = Number($('seed').value), limit = seconds ? seconds * C.hz : C.maxTicks, rounds = ks.length === 4 ? 8 : 6;
+    const note = seconds ? '' : `不限时配置下，批测每局限时 ${limit / C.hz} 秒。\n`;
     $('batch').disabled = true;
     let stats = ks.map((k, i) => ({ name: label(k), wins: 0, draws: 0, points: 0 }));
     try {
@@ -467,12 +533,12 @@ $('batch').onclick = async () => {
                 stats.forEach(x => x.draws++);
             else
                 stats[ids[s.winner]].wins++;
-            $('batchout').textContent = `已完成 ${k + 1}/${rounds} 场\n` + stats.map(x => `${x.name}: ${x.wins} W / ${x.draws} D`).join('\n');
+            $('batchout').textContent = note + `已完成 ${k + 1}/${rounds} 场\n` + stats.map(x => `${x.name}: ${x.wins} W / ${x.draws} D`).join('\n');
             await new Promise(r => setTimeout(r, 0));
         }
     }
     catch (e) {
-        $('batchout').textContent = '测试失败: ' + e.message;
+        $('batchout').textContent = note + '测试失败: ' + e.message;
     }
     finally {
         $('batch').disabled = false;
@@ -480,5 +546,5 @@ $('batch').onclick = async () => {
 };
 renderSlots();
 freshSeed();
-safeSetup();
+resetSeries();
 requestAnimationFrame(loop);

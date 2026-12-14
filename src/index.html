@@ -22,8 +22,9 @@
 <main>
   <section class="game">
     <div class="topbar">
+      <span id="round">第 1 局</span>
       <span id="status" role="status">准备开始</span>
-      <span id="clock">01:30</span>
+      <span id="clock">00:00</span>
     </div>
     <canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
     <div class="controls">
@@ -55,6 +56,12 @@
     <section class="config">
       <h2>比赛配置</h2>
       <div class="grid">
+        <div class="format">
+          <label for="mode">赛制</label>
+          <select id="mode">
+            <option value="endless" selected>无限连战</option><option value="single">单局</option>
+          </select>
+        </div>
         <div>
           <label for="count">参赛席位</label>
           <select id="count">
@@ -64,7 +71,7 @@
         <div>
           <label for="seconds">单局时限</label>
           <select id="seconds">
-            <option value="60">60 秒</option><option selected value="90">90 秒</option><option value="120">120 秒</option>
+            <option value="0" selected>不限时</option><option value="60">60 秒</option><option value="90">90 秒</option><option value="120">120 秒</option>
           </select>
         </div>
       </div>
@@ -93,10 +100,13 @@
 <dialog id="guide" aria-labelledby="guide-title">
   <form method="dialog"><h2 id="guide-title">玩法说明</h2><button>关闭</button></form>
   <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
-  <p>普通弹每 0.4 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
+  <p>默认无限连战，每局结束约 1.5 秒后开始下一局，按席位累计胜场。局间可暂停。重置地图或更换阵容、赛制、时限会清零比分。选择单局则打完即停。</p>
+  <p>默认不限时，时钟显示已用时间。选择 60、90 或 120 秒后改为倒计时。不限时配置下，批量测试每局限时 90 秒。</p>
+  <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
   <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
   <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
+  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v4 回放，播放结束后自动停止。</p>
   <p class="muted">本地最多一位人类玩家。内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
 </dialog>
 <input type="file" id="replayfile" accept=".json" hidden>

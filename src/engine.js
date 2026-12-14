@@ -5,7 +5,7 @@
         root.Arena = factory();
 })(globalThis, function () {
     'use strict';
-    const VERSION = 3;
+    const VERSION = 4;
     const C = Object.freeze({
         width: 960,
         height: 600,
@@ -17,7 +17,7 @@
         turn: 3.4,
         bulletSpeed: 250,
         bulletRadius: 4,
-        cooldown: 12,
+        cooldown: 9,
         hp: 1,
         maxTicks: 2700,
         bulletTTL: 240,
@@ -227,7 +227,7 @@
         return {
             version: VERSION,
             tick: s.tick,
-            timeLeft: (s.maxTicks - s.tick) / C.hz,
+            timeLeft: s.maxTicks === 0 ? null : (s.maxTicks - s.tick) / C.hz,
             arena: { width: C.width, height: C.height },
             self: { ...t },
             enemies: s.tanks.filter(t => t.id !== id).map(t => ({ ...t })),
@@ -422,7 +422,7 @@
             s.nextPickup += pickupDelay(s.seed, ++s.pickupAttempt);
         }
         let live = s.tanks.filter(t => t.alive);
-        if (live.length <= 1 || s.tick >= s.maxTicks) {
+        if (live.length <= 1 || (s.maxTicks !== 0 && s.tick >= s.maxTicks)) {
             s.done = true;
             s.reason = live.length <= 1 ? 'elimination' : 'time';
             s.winner = live.length === 1 ? live[0].id : null;
