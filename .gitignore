@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+submissions/*
+!submissions/.gitkeep
+replays/*
+!replays/.gitkeep
+replay.json
+results.json

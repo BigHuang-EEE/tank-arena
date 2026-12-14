@@ -1,1 +1,18 @@
-const fs=require('node:fs'),path=require('node:path'),root=path.join(__dirname,'..');const read=f=>fs.readFileSync(path.join(root,f),'utf8');const bots=Object.fromEntries(['scout','orbit','rookie'].map(n=>[n,read('bots/'+n+'.js')]));const html=read('src/index.html').replace('/* ENGINE */',()=>read('src/engine.js')).replace('/* BOTS */',()=>`const BUILTINS=${JSON.stringify(bots).replace(/</g,'\\u003c')};`).replace('/* UI */',()=>read('src/ui.js'));fs.writeFileSync(path.join(root,'Tank_Arena.html'),html);
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+
+function build() {
+    const bots = Object.fromEntries(['scout', 'orbit', 'rookie'].map(n => [n, read('bots/' + n + '.js')]));
+    const assets = {
+        STYLE: read('src/style.css'),
+        ENGINE: read('src/engine.js'),
+        BOTS: 'const BUILTINS=' + JSON.stringify(bots).replace(/</g, '\\u003c') + ';',
+        EFFECTS: read('src/effects.js'),
+        UI: read('src/ui.js')
+    };
+    return read('src/index.html').replace(/\/\* (\w+) \*\//g, (_, key) => assets[key]);
+}
+if (require.main === module) fs.writeFileSync(path.join(root, 'Tank_Arena.html'), build());
+module.exports = { build };

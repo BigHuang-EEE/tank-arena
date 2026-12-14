@@ -1,1 +1,16 @@
-{"name":"tank-arena","version":"0.2.0","private":true,"description":"Offline Level 2 arcade bot arena","scripts":{"build":"node tools/build.js","test":"node --test tests/engine.test.js","match":"node tools/arena.js match","tournament":"node tools/arena.js tournament"},"engines":{"node":">=18"}}
+{
+  "name": "tank-arena",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Offline Level 2 arcade bot arena",
+  "scripts": {
+    "build": "node tools/build.js",
+    "test": "node --test tests/*.test.js",
+    "match": "node tools/arena.js match",
+    "tournament": "node tools/arena.js tournament",
+    "bench": "node tools/bench.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
