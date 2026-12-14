@@ -1,55 +1,108 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tank Arena — AI 竞技场</title><style>/* STYLE */</style>
-</head><body>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tank Arena</title>
+  <style>/* STYLE */</style>
+</head>
+<body>
 <header>
-  <div class="brand">
-    <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#73edbb"/><g fill="#112820" transform="rotate(-33 20 20)"><rect x="8" y="9" width="21" height="5" rx="1.5"/><rect x="8" y="26" width="21" height="5" rx="1.5"/><rect x="10" y="15" width="17" height="10" rx="2"/><circle cx="19" cy="20" r="7"/><path d="M21 18H36V22H21Z"/><circle cx="19" cy="20" r="3.5" fill="#73edbb"/></g></svg>
-    <h1>Tank Arena</h1><span class="version">v0.3</span>
-  </div>
-  <div class="row"><span class="local">本地运行</span>
-<button id="rules">玩法说明</button></div>
+  <h1>
+    <svg viewBox="0 0 34 24" aria-hidden="true">
+      <path d="M6 12V9h4l2-5h9l2 5h4v3M23 6l9-4"/>
+      <rect x="2" y="12" width="28" height="10" rx="5"/>
+      <path d="M8 17h1m6.5 0h1m6.5 0h1"/>
+    </svg>
+    Tank Arena
+  </h1>
+  <button id="rules">玩法说明</button>
 </header>
 
 <main>
-<section class="panel">
-<div class="topbar"><div class="row"><span id="modeBadge" class="pill">PRACTICE</span><span id="status">准备开始</span></div><span id="clock">01:30</span></div>
-<canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
-<div class="controls">
-<button class="primary" id="start">开始比赛</button>
-<button id="pause">暂停</button>
-<button id="step">单步</button>
-<button id="reset">重置地图</button><select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
-<button id="save" class="push">导出回放</button>
-<button id="load">载入回放</button></div><p id="winner"></p><div class="keys">
-  <span><kbd>W</kbd> <kbd>S</kbd> 前进 / 倒车</span>
-  <span><kbd>A</kbd> <kbd>D</kbd> 转向</span>
-  <span><kbd>Space</kbd> 或左键 发射 / 使用技能</span>
-</div></section>
-<aside class="right">
-<section class="panel config">
-<h2 class="section">比赛配置 <small>SETUP</small></h2>
-<div class="grid"><div><label for="count">参赛席位</label><select id="count"><option value="2">1v1</option><option value="3">三方混战</option><option value="4">四方混战</option></select></div><div><label for="seconds">单局时限</label><select id="seconds"><option value="60">60 秒</option><option selected value="90">90 秒</option><option value="120">120 秒</option></select></div></div>
-<div class="row seed-head"><label for="seed">地图种子</label><label class="row"><input type="checkbox" id="lockSeed">固定种子</label></div>
-<input id="seed" type="number" min="0" max="4294967295" value="42">
-<div id="slots"></div><div class="row" style="margin-top:11px">
-<button id="upload">＋ 导入可信 Bot (.js)</button><input id="botfile" type="file" accept=".js" hidden></div></section>
-<section class="panel">
-<h2 class="section">实时战况 <small>LIVE</small></h2><div id="scores"></div><div id="log" class="log"></div></section>
-<section class="panel">
-<h2 class="section">策略实验室 <small>LAB</small></h2><div class="row">
-<button id="batch">AI 批量测试 × 6</button></div><div id="batchout" aria-live="polite">选择纯 AI 阵容后运行快速测试。</div></section></aside></main>
-<footer><span>LEVEL 2　·　30 Hz 物理　/　10 Hz 决策</span><span>随机迷宫　·　一击淘汰　·　反弹可自伤</span></footer>
-<dialog id="guide"><form method="dialog">
-<h2 class="section">玩法说明
-<button>关闭</button></h2></form>
-<p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
-<p>普通弹每 0.4 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
-<p><b style="color:#ff8494">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
-<p><b style="color:#c79bff">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
-<p><b style="color:#ffb871">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
-<p class="muted">本地最多一位人类玩家。内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p></dialog>
+  <section class="game">
+    <div class="topbar">
+      <span id="status" role="status">准备开始</span>
+      <span id="clock">01:30</span>
+    </div>
+    <canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
+    <div class="controls">
+      <button class="primary" id="start">开始比赛</button>
+      <button id="pause">暂停</button>
+      <button id="step">单步</button>
+      <button id="reset">重置地图</button>
+      <select id="speed" aria-label="播放速度">
+        <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
+      </select>
+      <button id="save">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>
+        导出回放
+      </button>
+      <button id="load">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2M6 6l4-4 4 4M3 12v5h14v-5"/></svg>
+        载入回放
+      </button>
+    </div>
+    <p id="winner"></p>
+    <div class="keys">
+      <span><kbd>W</kbd> <kbd>S</kbd> 前进 / 倒车</span>
+      <span><kbd>A</kbd> <kbd>D</kbd> 转向</span>
+      <span><kbd>Space</kbd> 或左键 发射 / 使用技能</span>
+    </div>
+  </section>
+
+  <aside class="right">
+    <section class="config">
+      <h2>比赛配置</h2>
+      <div class="grid">
+        <div>
+          <label for="count">参赛席位</label>
+          <select id="count">
+            <option value="2">1v1</option><option value="3">三方混战</option><option value="4">四方混战</option>
+          </select>
+        </div>
+        <div>
+          <label for="seconds">单局时限</label>
+          <select id="seconds">
+            <option value="60">60 秒</option><option selected value="90">90 秒</option><option value="120">120 秒</option>
+          </select>
+        </div>
+      </div>
+      <div class="seed-head">
+        <label for="seed">地图种子</label>
+        <label><input type="checkbox" id="lockSeed">固定种子</label>
+      </div>
+      <input id="seed" type="number" min="0" max="4294967295" value="42">
+      <div id="slots"></div>
+      <button id="upload">导入 Bot (.js)</button>
+      <input id="botfile" type="file" accept=".js" hidden>
+    </section>
+    <section>
+      <h2>实时战况</h2>
+      <div id="scores"></div>
+      <div id="log" class="log"></div>
+    </section>
+    <section>
+      <h2>批量测试</h2>
+      <button id="batch">运行 6 场 AI 对局</button>
+      <div id="batchout" aria-live="polite"></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="guide" aria-labelledby="guide-title">
+  <form method="dialog"><h2 id="guide-title">玩法说明</h2><button>关闭</button></form>
+  <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
+  <p>普通弹每 0.4 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
+  <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
+  <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
+  <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
+  <p class="muted">本地最多一位人类玩家。内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
+</dialog>
 <input type="file" id="replayfile" accept=".json" hidden>
 <script>/* ENGINE */</script>
 <script>/* BOTS */</script>
 <script>/* EFFECTS */</script>
-
-<script>/* UI */</script></body></html>
+<script>/* UI */</script>
+</body>
+</html>

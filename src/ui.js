@@ -1,10 +1,9 @@
 'use strict';
 const $ = id => document.getElementById(id), canvas = $('arena'), ctx = canvas.getContext('2d'), A = Arena, C = A.C, colors = ['#16836b', '#8850be', '#287ac7', '#d67824'];
-const lightColors = ['#58dfb0', '#c79bff', '#76bcff', '#ffb871'];
 const bots = new Map(Object.entries(BUILTINS));
 const keys = new Set();
 let mouseDown = false, fireTap = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'rookie'], faults = [];
-const label = k => k === 'human' ? 'Human / 你' : ({ scout: 'Scout · baseline', orbit: 'Orbit · baseline', rookie: 'Rookie · baseline' }[k] || k);
+const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
     old.forEach((x, i) => choices[i] = x);
@@ -82,7 +81,6 @@ function setup(rep = null) {
     state = A.create({ seed, players: names, maxTicks });
     controllers = rep ? [] : ks.map((k, i) => makeBot(k, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
     faults = names.map(() => 0);
-    $('modeBadge').textContent = rep ? 'REPLAY' : ks.includes('human') ? 'HUMAN VS AI' : 'AI VS AI';
     $('winner').textContent = '';
     $('status').textContent = '准备开始';
     $('pause').textContent = '暂停';
@@ -250,13 +248,13 @@ function updateScores() {
         title.className = 'fighter-title';
         let name = document.createElement('span');
         name.textContent = t.name;
-        name.style.color = lightColors[t.id];
+        name.style.color = colors[t.id];
         let hp = document.createElement('span');
         hp.textContent = t.alive ? (t.skill ? skillNames[t.skill] : t.chainLeft ? '连环激光发射中' : '存活') : 'OUT';
         title.append(name, hp);
         let bar = document.createElement('div');
         bar.className = 'health';
-        bar.style.background = t.alive ? lightColors[t.id] : '';
+        bar.style.background = t.alive ? colors[t.id] : '';
         let stat = document.createElement('div');
         stat.className = 'stat';
         stat.textContent = `得分 ${t.score} · 命中 ${t.hits}/${t.shots} · 击败 ${t.kills}`;
@@ -333,7 +331,7 @@ $('reset').onclick = () => {
 };
 $('count').onchange = () => {
     renderSlots();
-    $('batch').textContent = 'AI 批量测试 × ' + (+$('count').value === 4 ? 8 : 6);
+    $('batch').textContent = `运行 ${+$('count').value === 4 ? 8 : 6} 场 AI 对局`;
     safeSetup();
 };
 $('seed').onchange = () => {
