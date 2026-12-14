@@ -1,0 +1,396 @@
+{
+  "seed": 100,
+  "games": 4,
+  "maxTicks": 1350,
+  "ranking": [
+    {
+      "name": "orbit [2]",
+      "wins": 4,
+      "draws": 0,
+      "losses": 4,
+      "points": 4,
+      "elo": 1505,
+      "faults": 0
+    },
+    {
+      "name": "rookie [3]",
+      "wins": 4,
+      "draws": 0,
+      "losses": 4,
+      "points": 4,
+      "elo": 1501,
+      "faults": 0
+    },
+    {
+      "name": "scout [1]",
+      "wins": 4,
+      "draws": 0,
+      "losses": 4,
+      "points": 4,
+      "elo": 1494,
+      "faults": 0
+    }
+  ],
+  "results": [
+    {
+      "ids": [
+        0,
+        1
+      ],
+      "seed": 100,
+      "winner": 0,
+      "reason": "elimination",
+      "ticks": 244,
+      "players": [
+        {
+          "name": "scout [1]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 1,
+          "hits": 1,
+          "faults": 0
+        },
+        {
+          "name": "orbit [2]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        1,
+        0
+      ],
+      "seed": 100,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 91,
+      "players": [
+        {
+          "name": "orbit [2]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "scout [1]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 5,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        0,
+        1
+      ],
+      "seed": 101,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 89,
+      "players": [
+        {
+          "name": "scout [1]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "orbit [2]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 5,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        1,
+        0
+      ],
+      "seed": 101,
+      "winner": 0,
+      "reason": "elimination",
+      "ticks": 82,
+      "players": [
+        {
+          "name": "orbit [2]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 4,
+          "hits": 1,
+          "faults": 0
+        },
+        {
+          "name": "scout [1]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 4,
+          "hits": 0,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        0,
+        2
+      ],
+      "seed": 100,
+      "winner": 0,
+      "reason": "elimination",
+      "ticks": 235,
+      "players": [
+        {
+          "name": "scout [1]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 1,
+          "hits": 1,
+          "faults": 0
+        },
+        {
+          "name": "rookie [3]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        2,
+        0
+      ],
+      "seed": 100,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 81,
+      "players": [
+        {
+          "name": "rookie [3]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "scout [1]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 5,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        0,
+        2
+      ],
+      "seed": 101,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 65,
+      "players": [
+        {
+          "name": "scout [1]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 4,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "rookie [3]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 4,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        2,
+        0
+      ],
+      "seed": 101,
+      "winner": 0,
+      "reason": "elimination",
+      "ticks": 80,
+      "players": [
+        {
+          "name": "rookie [3]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 5,
+          "hits": 1,
+          "faults": 0
+        },
+        {
+          "name": "scout [1]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 4,
+          "hits": 0,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        1,
+        2
+      ],
+      "seed": 100,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 91,
+      "players": [
+        {
+          "name": "orbit [2]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "rookie [3]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 5,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        2,
+        1
+      ],
+      "seed": 100,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 82,
+      "players": [
+        {
+          "name": "rookie [3]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "orbit [2]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 5,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        1,
+        2
+      ],
+      "seed": 101,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 67,
+      "players": [
+        {
+          "name": "orbit [2]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 2,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "rookie [3]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 3,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    },
+    {
+      "ids": [
+        2,
+        1
+      ],
+      "seed": 101,
+      "winner": 1,
+      "reason": "elimination",
+      "ticks": 78,
+      "players": [
+        {
+          "name": "rookie [3]",
+          "hp": 0,
+          "score": 0,
+          "kills": 0,
+          "shots": 5,
+          "hits": 0,
+          "faults": 0
+        },
+        {
+          "name": "orbit [2]",
+          "hp": 1,
+          "score": 1,
+          "kills": 1,
+          "shots": 4,
+          "hits": 1,
+          "faults": 0
+        }
+      ]
+    }
+  ]
+}
