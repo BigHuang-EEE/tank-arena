@@ -19,7 +19,7 @@ const champion = () => ($('mode').value === 'first5' && wins.some(n => n >= 5)) 
 const arenaWidth = () => state?.width || C.width;
 const arenaHeight = () => state?.height || C.height;
 let batchRunning = false, batchStop = false;
-const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie', viper: 'Viper' }[k] || k);
+const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie', viper: 'Viper', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
     old.forEach((x, i) => choices[i] = x);

@@ -4,7 +4,11 @@ const root = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 
 function build() {
-    const bots = Object.fromEntries(['scout', 'orbit', 'rookie', 'viper'].map(n => [n, read('bots/' + n + '.js')]));
+    const entries = [
+        ...['scout', 'orbit', 'rookie', 'viper'].map(n => [n, 'bots/' + n + '.js']),
+        ...['codex', 'antigravity', 'grok'].map(n => [n, 'submissions/' + n + '.js'])
+    ];
+    const bots = Object.fromEntries(entries.map(([n, f]) => [n, read(f)]));
     const assets = {
         STYLE: read('src/style.css'),
         ENGINE: read('src/engine.js'),

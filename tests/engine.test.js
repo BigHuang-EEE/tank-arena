@@ -449,3 +449,14 @@ test('all four builtin bots including viper run deterministically with zero faul
     assert.deepEqual(a, b);
     assert(a.players.every(p => p.faults === 0));
 });
+
+test('all three AI submission bots run deterministically with zero faults', () => {
+    const roster = [
+        path.join(__dirname, '../bots/viper.js'),
+        ...['codex', 'antigravity', 'grok'].map(n => path.join(__dirname, '../submissions', n + '.js'))
+    ];
+    const a = match(roster, { seed: 42, maxTicks: 1800, record: true });
+    const b = match(roster, { seed: 42, maxTicks: 1800, record: true });
+    assert.deepEqual(a, b);
+    assert(a.players.every(p => p.faults === 0));
+});

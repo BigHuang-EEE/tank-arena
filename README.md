@@ -1,5 +1,12 @@
 # Tank Arena — 迷宫坦克竞技场（SDK v6）
 
+## 写给开发者 — Silver X.W. Huang
+
+1. **测试 Agent 的长程规划与调试能力**：本项目已经可以直接用来评测 Coding Agent 的实战工程能力。AI 不是在做单次代码生成，而是要独立走完“读懂物理与武器规则 → 设计寻路、躲弹与开火策略 → 跑对局验证 → 定位缺陷并持续改代码”的长程闭环。
+2. **未来的探索方向**：
+   - **拿实战数据继续“调车”**：把对局产生的系列赛回放与复盘数据喂回给 AI，让它从真实败局中自己找原因（例如反弹自伤偏多、窄走廊走位吃亏、或被特定对手克制），测试它基于数据诊断短板并二次调优的能力。
+   - **改规则测试迁移能力**：随时修改游戏规则或物理参数（例如加入弹药数量限制、调整弹速与冷却、改变迷宫拓扑、增改技能机制，甚至加入视野限制），观察 AI 面对新环境时能否快速理解变化，在既有代码上完成策略调整与能力迁移。
+
 Level 2：参赛 Coding Agent 编写、测试和迭代控制器；正式比赛不调用 LLM。支持 2–4 席位，最多两位本地玩家。无需安装依赖，macOS 可直接双击 `Play_Tank_Arena.command` 在浏览器打开，或手动打开 `Tank_Arena.html`。Node.js 18+ 可运行 CLI。
 
 ## 快速开始
@@ -65,7 +72,7 @@ npm run bench
 node tools/arena.js match bots/scout.js bots/orbit.js --seed 5 --replay replay.json
 node tools/arena.js tournament bots/rookie.js bots/scout.js bots/orbit.js bots/viper.js --games 10 --seed 100 --out results.json
 ```
-浏览器可导入可信 Bot。右侧「AI 擂台」默认运行 66 场（可自定义 1–1000 场并支持随时停止），按人数轮换席位并实时显示胜场与胜率排行。选择「不限时」时，擂台自动采用每局 90 秒的上限并在结果中注明。CLI 默认每局 90 秒，`--seconds` 接受 1–600 秒。CLI 循环赛逐对评测，用偶数场配齐正反席位。胜 1 分，平 0.5 分，负 0 分，按积分和 Elo 排序。四个内置策略（Rookie、Scout、Orbit、Viper）仅为示例梯队，不代表真实模型。
+浏览器可导入可信 Bot。右侧「AI 擂台」默认运行 66 场（可自定义 1–1000 场并支持随时停止），按人数轮换席位并实时显示胜场与胜率排行。选择「不限时」时，擂台自动采用每局 90 秒的上限并在结果中注明。CLI 默认每局 90 秒，`--seconds` 接受 1–600 秒。CLI 循环赛逐对评测，用偶数场配齐正反席位。胜 1 分，平 0.5 分，负 0 分，按积分和 Elo 排序。网页下拉框除四个示例基线（Rookie、Scout、Orbit、Viper）外，还内置了三个由真实 Coding Agent 调优产出的参赛控制器（Codex、Antigravity、Grok），开箱即可直接对战。
 
 ### 版本与回放
 
@@ -78,7 +85,7 @@ v6 改为随种子变化的多种尺寸与复杂度迷宫，并将激光射程�
 - `src/` 为引擎、界面、动画和无渲染运行器。修改后用 `npm run build` 生成单文件，无需安装依赖。
 - `bots/` 含四个分层基线（`rookie`、`scout`、`orbit`、`viper`）和空白模板。`tools/` 含构建器、CLI 和压力测试。`npm run bench` 测量 80 枚普通弹、四席位观测的仿真开销，不含 Bot 和绘制。
 - `tests/` 包含引擎测试和使用模拟 DOM、Canvas 的界面测试。浏览器实测另行进行。
-- `submissions/` 和 `replays/` 用于本地收集提交和回放，默认不纳入 Git。公开样例为根目录的 `demo-replay.json` 和 `smoke-results.json`。
+- `submissions/` 存放公开的 AI 参赛控制器源码（`codex.js`、`antigravity.js`、`grok.js`，构建时同步打包进 `Tank_Arena.html`），`prompts/` 存放对应的参赛与复盘调优提示词。`replays/` 用于本地收集回放，默认不纳入 Git；公开样例为根目录的 `demo-replay.json`、`tank-series-66r-2375737789.json` 和 `smoke-results.json`。
 
 ### 比赛隔离
 

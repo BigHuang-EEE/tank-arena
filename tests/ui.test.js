@@ -498,23 +498,25 @@ test('reduced motion keeps the final scorch but omits shake and muzzle particles
     assert(!calls.some(c => c[0] === 'arc'));
 });
 
-test('all four builtin bots including viper are bundled, selectable and shadow-protected', async () => {
+test('all builtin and AI submission bots are bundled, selectable and shadow-protected', async () => {
     const { dom, run } = mount();
-    assert.deepEqual(JSON.parse(run('JSON.stringify([...bots.keys()])')), ['scout', 'orbit', 'rookie', 'viper']);
-    dom.count.value = '2';
+    assert.deepEqual(JSON.parse(run('JSON.stringify([...bots.keys()])')), ['scout', 'orbit', 'rookie', 'viper', 'codex', 'antigravity', 'grok']);
+    dom.count.value = '4';
     dom.count.onchange();
     const seats = dom.slots.children.map(row => row.children[1]);
     seats[0].value = 'viper';
-    seats[1].value = 'rookie';
+    seats[1].value = 'codex';
+    seats[2].value = 'antigravity';
+    seats[3].value = 'grok';
     seats[0].onchange();
     dom.lockSeed.checked = true;
     dom.start.onclick();
     finishRound(run);
     assert.equal(run('faults.reduce((a,b)=>a+b,0)'), 0);
-    assert.equal(run('state.tanks[0].name'), 'Viper');
-    await dom.botfile.onchange({ target: { files: [{ name: 'viper.js', size: 80, text: async () => 'function createBot(){return{step(){return{}}}}' }] } });
-    assert(run('bots.has("viper-custom")'));
-    assert.equal(dom.status.textContent, '已导入 viper-custom');
+    assert.deepEqual(JSON.parse(run('JSON.stringify(state.tanks.map(t=>t.name))')), ['Viper', 'Codex', 'Antigravity', 'Grok']);
+    await dom.botfile.onchange({ target: { files: [{ name: 'codex.js', size: 80, text: async () => 'function createBot(){return{step(){return{}}}}' }] } });
+    assert(run('bots.has("codex-custom")'));
+    assert.equal(dom.status.textContent, '已导入 codex-custom');
 });
 
 test('mouse steering aims, drives, reverses, yields to keyboard and respects toggle', () => {
