@@ -52,9 +52,11 @@ select {
 
 .topbar,.config h2{min-height:48px}
 #round{font-weight:650;white-space:nowrap}
+.map-size{font:12px var(--mono);color:var(--muted);white-space:nowrap}
 #status{margin-right:auto;font-weight:550;overflow-wrap:anywhere}
 #clock{font:700 24px var(--mono);letter-spacing:-.5px}
-canvas{display:block;width:100%;height:auto;background:#fff;border:1px solid #181818;border-radius:3px;touch-action:none}
+.stage{display:flex;align-items:center;justify-content:center;min-height:min(52vh,460px);padding:8px;background:#ecebe4;border:1px solid var(--line);border-radius:4px}
+canvas{display:block;width:min(100%,calc(var(--mw,960) * 1px),calc(min(68vh,640px) * var(--mw,960) / var(--mh,600)));aspect-ratio:var(--mw,960)/var(--mh,600);height:auto;background:#fff;border:1px solid #181818;border-radius:2px;touch-action:none}
 .controls{margin-top:12px;flex-wrap:wrap}
 #save{margin-left:auto}
 #replayProgress{display:flex;gap:12px;align-items:center;margin-top:10px}
@@ -73,6 +75,8 @@ kbd{display:inline-block;min-width:21px;padding:3px 5px;border:1px solid var(--b
 label{display:block;font-size:12px;color:var(--muted)}
 .grid label,.seed-head{margin-bottom:5px}
 .config select,#seed,#upload,#batch{width:100%;height:34px}
+.arena-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+#batchRounds{width:88px;height:32px;font-family:var(--mono)}
 .seed-head{margin-top:10px}
 .seed-head label:last-child{display:flex;align-items:center;gap:5px;cursor:pointer}
 input[type=checkbox]{width:14px;height:14px;margin:0;accent-color:var(--ink)}
@@ -124,6 +128,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
   #mute,#rules{padding-inline:7px}
   .topbar{min-height:40px}
   #clock{font-size:20px}
+  .stage{min-height:0;padding:4px}
   .controls{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));margin-top:10px}
   .controls>*{grid-column:span 4}
   #pause,#step{grid-column:span 2}

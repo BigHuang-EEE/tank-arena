@@ -2,21 +2,29 @@ const test = require('node:test'), assert = require('node:assert/strict'), path 
 const bots = ['scout', 'orbit'].map(n => path.join(__dirname, '../bots', n + '.js')), C = A.C;
 function open() {
     let s = A.create({ seed: 5 });
+    s.width = 960;
+    s.height = 600;
+    s.cols = 8;
+    s.rows = 5;
     s.walls = [{ x: 0, y: 0, w: 960, h: 9 }, { x: 0, y: 591, w: 960, h: 9 }, { x: 0, y: 0, w: 9, h: 600 }, { x: 951, y: 0, w: 9, h: 600 }];
     s.pickups = [];
     Object.assign(s.tanks[0], { x: 100, y: 100, angle: 0 });
     Object.assign(s.tanks[1], { x: 800, y: 500, angle: 0 });
     return s;
 }
-test('100 seeded maps connected, valid distinct randomized spawns', () => {
-    let maps = new Set(), spawns = new Set();
+test('100 seeded maps vary in size, stay connected and have valid randomized spawns', () => {
+    let maps = new Set(), spawns = new Set(), sizes = new Set();
+    let hasSmall = false, hasLarge = false;
     for (let seed = 0; seed < 100; seed++) {
         let s = A.create({ seed, players: ['A', 'B', 'C', 'D'] });
         assert.deepEqual(s, A.create({ seed, players: ['A', 'B', 'C', 'D'] }));
         maps.add(JSON.stringify(s.walls));
         spawns.add(JSON.stringify(s.tanks.map(t => [t.x, t.y])));
+        sizes.add(`${s.cols}x${s.rows}`);
+        if (s.centers.length <= 30) hasSmall = true;
+        if (s.centers.length >= 60) hasLarge = true;
         for (let t of s.tanks) {
-            assert(A.clear(t.x, t.y, C.radius, s.walls));
+            assert(A.clear(t.x, t.y, C.radius, s.walls, s.width, s.height));
             assert.equal(t.hp, 1);
         }
         let seen = new Set([0]), q = [0];
@@ -32,14 +40,22 @@ test('100 seeded maps connected, valid distinct randomized spawns', () => {
                 q.push(j);
             }
         }
-        assert.equal(seen.size, 40);
+        assert.equal(seen.size, s.centers.length);
     }
     assert.equal(maps.size, 100);
     assert.equal(spawns.size, 100);
+    assert(sizes.size >= 8);
+    assert(hasSmall && hasLarge);
 });
-test('SDK v5 removes independent turret and copies observations', () => {
+test('SDK v6 removes independent turret, exposes variable arena dims and copies observations', () => {
     let s = A.create(), o = A.observe(s, 0);
-    assert.equal(o.version, 5);
+    assert.equal(o.version, 6);
+    assert.equal(o.arena.width, s.width);
+    assert.equal(o.arena.height, s.height);
+    assert.equal(o.arena.cols, s.cols);
+    assert.equal(o.arena.rows, s.rows);
+    assert.equal(o.constants.width, s.width);
+    assert.equal(o.constants.height, s.height);
     assert.equal(o.timeLeft, 90);
     assert.equal(o.self.turret, undefined);
     o.self.hp = 0;
@@ -296,10 +312,10 @@ test('tanks cannot cross walls or each other, equal-distance pickup stays neutra
         A.step(s, [{ throttle: -1 }]);
     assert(s.tanks[0].x >= 9 + C.radius);
 });
-test('v5 headless replay is deterministic beyond the first two pickup windows', () => {
+test('v6 headless replay is deterministic beyond the first two pickup windows', () => {
     const files = Array(4).fill(path.join(__dirname, '../bots/template.js'));
     const a = match(files, { seed: 928, maxTicks: 1210, record: true });
-    assert.equal(a.replay.version, 5);
+    assert.equal(a.replay.version, 6);
     assert.equal(a.replay.frames.length, 404);
     const s = A.create(a.replay), other = A.create(a.replay);
     while (!s.done) {

@@ -1,12 +1,12 @@
-# Tank Arena — 迷宫坦克竞技场（SDK v5）
+# Tank Arena — 迷宫坦克竞技场（SDK v6）
 
-Level 2：参赛 Coding Agent 编写、测试和迭代控制器；正式比赛不调用 LLM。支持 2–4 席位，最多两位本地玩家。无需安装依赖，直接打开 `Tank_Arena.html`。Node.js 18+ 可运行 CLI。
+Level 2：参赛 Coding Agent 编写、测试和迭代控制器；正式比赛不调用 LLM。支持 2–4 席位，最多两位本地玩家。无需安装依赖，macOS 可直接双击 `Play_Tank_Arena.command` 在浏览器打开，或手动打开 `Tank_Arena.html`。Node.js 18+ 可运行 CLI。
 
 ## 快速开始
 
-双击 `Tank_Arena.html`，点击「开始比赛」即可驾驶绿色坦克。按住空格连续发射。第一席改为 Bot 即可观战。选择三方或四方混战可增加席位。
+双击 `Play_Tank_Arena.command`（或用浏览器打开 `Tank_Arena.html`），点击「开始比赛」即可开打。页面默认四方混战、无限连战和不限时。第一席改为 Bot 即可全 AI 观战或点击右侧「AI 擂台」一键运行 66 场换位评测。
 
-- 页面默认「无限连战」和「不限时」。顶栏显示局数和已用时间。「抢 5 胜」在某一席位累计五胜后宣布总冠军，再点开始将清零比分。也可改为单局，或选 60、90、120 秒倒计时。
+- 赛制支持「无限连战」（默认）、「66 局擂台」、「抢 5 胜」和「单局」。顶栏显示局数、当前迷宫规格（如 `10×7`）和已用时间。也可改为 60、90、120 秒倒计时。
 - 连战按席位累计胜场，平局无人加胜场。每局结束后保留约 1.5 秒展示结果和出局特效，再自动开局。点「暂停」或「玩法说明」可中断连战，关闭说明后点「继续」。载入回放或修改配置也会取消待开始的下一局。
 - 每局默认换种子。勾选「固定种子」或输入种子即可复用地图、出生位置和朝向。更换参赛阵容、赛制、单局时限或点击「重置地图」会清零连战比分。
 - 单人用 WASD 或方向键驾驶，空格或场内左键发射。选择两个玩家席位后按席位顺序分键，玩家 1 用 WASD 和空格或 Q，玩家 2 用方向键和回车或斜杠键。
@@ -14,7 +14,7 @@ Level 2：参赛 Coding Agent 编写、测试和迭代控制器；正式比赛�
 
 ## 游戏规则
 
-- 白底黑墙，960×600；8×5 网格，用随机深度优先生成连通迷宫，再随机打通部分墙。每局随机出生中心及朝向；界面默认重新随机种子，可勾选固定种子复现。
+- 白底黑墙，每局由种子随机决定迷宫尺寸与拓扑复杂度，覆盖小型紧凑巷战（`5×4`，`600×480` 起）、经典中图到大型复杂迷宫（最大 `12×8`，`1440×960`，96 格），单格宽 120 px，混合长走廊与多分支结构并保证全图连通。每局随机出生中心及朝向；界面默认重新随机种子，可勾选固定种子复现。
 - 炮管固定在车身，W/S 或 ↑/↓ 前进/倒车，A/D 或 ←/→ 转向。鼠标不控制瞄准。
 - 一条命、命中即出局；单局无复活；最后一个存活者获胜，同步全灭或超时仍有多人存活算平局。
 - 普通炮弹黑色，速度 250 px/s，反弹最多 12 次，寿命 8 秒，同时在场数量不限，反弹后可能击中自己。冷却 9 tick（0.30 秒，3 个决策周期）。
@@ -30,7 +30,7 @@ Level 2：参赛 Coding Agent 编写、测试和迭代控制器；正式比赛�
 
 玩法参考（独立实现，无复制第三方源码或素材）：[4399 动荡的坦克](https://www.4399.com/flash/267513.htm)、[Tank Trouble 武器介绍](https://tanktrouble-tank-game.fandom.com/wiki/Weapons)、[Tank Trouble 公开复刻](https://github.com/AbyssWhalen/tank-trouble)。连环激光规则为本项目自定义，并非声称复刻原版。
 
-## SDK v5
+## SDK v6
 提交一个 JS 文件，定义 `createBot({seed,playerId})`，返回有 `step(observation)` 的对象。每次决策返回 `{throttle,turn,fire}`：throttle/turn 在 [-1,1]，正值前进/顺时针；fire 为布尔值。炮管与 self.angle 完全一致，v1 的 turret、turretTurn 已移除。坐标 x 向右、y 向下，角度为弧度。动作保持3个物理 tick。
 
 ```js
@@ -39,7 +39,7 @@ function createBot({seed,playerId}) {
 }
 ```
 
-观测包含 `version:5,tick,timeLeft,arena:{width,height},self,enemies,walls,bullets,pickups,constants`。限时局的 `timeLeft` 为剩余秒数，不限时为 `null`。用 `tick / constants.hz` 计算已用秒数。引擎 `Arena.create({maxTicks: 0})` 开启不限时，省略时沿用 2700 tick（90 秒）。连战局数和胜场只在界面统计。
+观测包含 `version:6,tick,timeLeft,arena:{width,height,cell,cols,rows},self,enemies,walls,bullets,pickups,constants`。地图尺寸随种子变化（`5×4` 至 `12×8` 格，单格 120 px），`arena.width/height` 与 `constants.width/height` 均同步为当前局实际宽高。限时局的 `timeLeft` 为剩余秒数，不限时为 `null`。用 `tick / constants.hz` 计算已用秒数。引擎 `Arena.create({maxTicks: 0})` 开启不限时，省略时沿用 2700 tick（90 秒）。连战局数和胜场只在界面统计。
 
 坦克字段为 `id,name,x,y,angle,hp,alive,cooldown,skill,chainLeft,chainAt,score,kills,shots,hits`。cooldown 和 chainAt 为物理 tick。skill 为 null/laser/chain/homing/scatter/frag。墙为 `{x,y,w,h}`，弹体为 `{x,y,vx,vy,owner,ttl,bounces,type,age}`，type 为 shell/homing/scatter/frag/shrapnel。技能球为 `{x,y,id,type}`。观测是副本。所有选手共享同等信息，无视野遮挡限制。Math.random 使用确定性种子。禁止依赖外部包、网络、系统时间、文件或修改比赛引擎。
 
@@ -65,13 +65,13 @@ npm run bench
 node tools/arena.js match bots/scout.js bots/orbit.js --seed 5 --replay replay.json
 node tools/arena.js tournament bots/rookie.js bots/scout.js bots/orbit.js bots/viper.js --games 10 --seed 100 --out results.json
 ```
-浏览器可导入可信 Bot。双人和三人批测各 6 场，四人 8 场。每组固定种子，按人数轮换全部席位。选择「不限时」时，批测自动采用每局 90 秒的上限并在结果中注明。CLI 默认每局 90 秒，`--seconds` 接受 1–600 秒。CLI 循环赛逐对评测，用偶数场配齐正反席位。胜 1 分，平 0.5 分，负 0 分，按积分和 Elo 排序。四个内置策略（Rookie、Scout、Orbit、Viper）仅为示例梯队，不代表真实模型。
+浏览器可导入可信 Bot。右侧「AI 擂台」默认运行 66 场（可自定义 1–1000 场并支持随时停止），按人数轮换席位并实时显示胜场与胜率排行。选择「不限时」时，擂台自动采用每局 90 秒的上限并在结果中注明。CLI 默认每局 90 秒，`--seconds` 接受 1–600 秒。CLI 循环赛逐对评测，用偶数场配齐正反席位。胜 1 分，平 0.5 分，负 0 分，按积分和 Elo 排序。四个内置策略（Rookie、Scout、Orbit、Viper）仅为示例梯队，不代表真实模型。
 
 ### 版本与回放
 
-浏览器和 CLI 均输出 v5。回放记录种子、时限、席位名和每次决策的动作。点击「导出回放」保存最近结束的一局，即使下一局已经开始也能导出上一局。用「载入回放」打开 `demo-replay.json`。示例为种子 5，Orbit 在第 94 tick 获胜。回放无需 Bot，拖动进度条会暂停并跳到指定决策帧，点击继续即可恢复播放。播完即停，胜负不计入连战。
+浏览器和 CLI 均输出 v6。回放记录种子、时限、席位名和每次决策的动作。点击「导出回放」保存最近结束的一局，即使下一局已经开始也能导出上一局。用「载入回放」打开 `demo-replay.json`。示例为种子 5，Orbit 在第 135 tick 获胜。回放无需 Bot，拖动进度条会暂停并跳到指定决策帧，点击继续即可恢复播放。播完即停，胜负不计入连战。
 
-v5 新增两种技能，改变了同一种子下的技能抽取结果。旧版请用对应版本打开。浏览器拒绝旧版、缺帧或多帧回放，载入文件上限为 8 MiB。不限时局最多录制和载入 18,000 个决策帧（30 分钟）。超过录制上限仍可继续比赛，该局无法导出完整回放。
+v6 改为随种子变化的多种尺寸与复杂度迷宫，并将激光射程提升至 2200 px。旧版请用对应版本打开。浏览器拒绝旧版、缺帧或多帧回放，载入文件上限为 8 MiB。不限时局最多录制和载入 18,000 个决策帧（30 分钟）。超过录制上限仍可继续比赛，该局无法导出完整回放。
 
 ### 目录和验证
 

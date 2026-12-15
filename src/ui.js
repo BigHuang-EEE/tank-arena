@@ -13,7 +13,10 @@ const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 10
 let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
 let mouseDown = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
 const inSeries = () => !replay && $('mode').value !== 'single';
-const champion = () => $('mode').value === 'first5' && wins.some(n => n >= 5);
+const champion = () => ($('mode').value === 'first5' && wins.some(n => n >= 5)) || ($('mode').value === 'arena66' && roundsPlayed >= 66);
+const arenaWidth = () => state?.width || C.width;
+const arenaHeight = () => state?.height || C.height;
+let batchRunning = false, batchStop = false;
 const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie', viper: 'Viper' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
@@ -197,6 +200,10 @@ function tick() {
     }
 }
 function resultText() {
+    if (inSeries() && champion() && $('mode').value === 'arena66') {
+        const top = Math.max(...wins), leaders = state.tanks.filter(t => wins[t.id] === top);
+        return leaders.length === 1 ? `${leaders[0].name} 夺冠（${top}/66 胜）` : `66 局擂台并列第一（${top} 胜）`;
+    }
     if (state.winner === null) return '平局';
     const name = state.tanks[state.winner].name;
     return inSeries() && champion() ? `${name} 获胜 · 总冠军` : `${name} 获胜`;
@@ -221,12 +228,13 @@ function caption(text, x, y) {
     ctx.fillText(text, x, y, 100);
 }
 function resultCard() {
+    const W = arenaWidth(), H = arenaHeight();
     const series = inSeries(), champ = series && champion();
-    const width = series ? Math.max(352, 136 * state.tanks.length) : 292;
-    const height = series ? (champ ? 124 : 112) : 68, x = (C.width - width) / 2;
-    const dead = state.tanks.filter(t => !t.alive && Math.abs(t.x - C.width / 2) < width / 2 + 65);
-    const y = [64, 22, (C.height - height) / 2, C.height - height - 22]
-        .find(top => dead.every(t => t.y < top - 65 || t.y > top + height + 65)) ?? 64;
+    const width = Math.min(W - 24, series ? Math.max(352, 136 * state.tanks.length) : 292);
+    const height = series ? (champ ? 124 : 112) : 68, x = (W - width) / 2;
+    const dead = state.tanks.filter(t => !t.alive && Math.abs(t.x - W / 2) < width / 2 + 65);
+    const y = [64, 22, (H - height) / 2, H - height - 22]
+        .find(top => top >= 12 && top + height <= H - 12 && dead.every(t => t.y < top - 65 || t.y > top + height + 65)) ?? Math.max(16, (H - height) / 2);
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = 'rgba(255,255,252,.96)';
@@ -278,17 +286,18 @@ function resultCard() {
     ctx.restore();
 }
 function drawGrid() {
+    const W = arenaWidth(), H = arenaHeight();
     ctx.save();
     ctx.strokeStyle = 'rgba(24,24,27,.035)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = C.cell; x < C.width; x += C.cell) {
+    for (let x = C.cell; x < W; x += C.cell) {
         ctx.moveTo(x, 0);
-        ctx.lineTo(x, C.height);
+        ctx.lineTo(x, H);
     }
-    for (let y = C.cell; y < C.height; y += C.cell) {
+    for (let y = C.cell; y < H; y += C.cell) {
         ctx.moveTo(0, y);
-        ctx.lineTo(C.width, y);
+        ctx.lineTo(W, y);
     }
     ctx.stroke();
     ctx.restore();
@@ -310,8 +319,11 @@ function drawSpawnBeacons(view) {
 }
 function draw(alpha = 1) {
     if (!state) return;
+    const W = arenaWidth(), H = arenaHeight();
+    canvas.style?.setProperty('--mw', String(W));
+    canvas.style?.setProperty('--mh', String(H));
     const dpr = ctx.setTransform ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const width = Math.round(C.width * dpr), height = Math.round(C.height * dpr);
+    const width = Math.round(W * dpr), height = Math.round(H * dpr);
     if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
@@ -319,7 +331,7 @@ function draw(alpha = 1) {
     }
     const view = interpolation.sample(state, alpha);
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, C.width, C.height);
+    ctx.fillRect(0, 0, W, H);
     ctx.save();
     effects.shake();
     drawGrid();
@@ -337,11 +349,11 @@ function draw(alpha = 1) {
         ctx.fillStyle = colors[t.id];
         ctx.font = '600 12px system-ui';
         ctx.textAlign = 'center';
-        caption(t.name.split(' ·')[0], Math.min(C.width - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
+        caption(t.name.split(' ·')[0], Math.min(W - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
         if (t.skill) {
             ctx.fillStyle = skillColors[t.skill];
             ctx.font = 'bold 11px system-ui';
-            caption(skillNames[t.skill], Math.min(C.width - 38, Math.max(38, t.x)), t.y > C.height - 42 ? t.y - 39 : t.y < 44 ? t.y + 47 : t.y + 31);
+            caption(skillNames[t.skill], Math.min(W - 38, Math.max(38, t.x)), t.y > H - 42 ? t.y - 39 : t.y < 44 ? t.y + 47 : t.y + 31);
         }
     }
     effects.draw();
@@ -358,7 +370,9 @@ function updateScores() {
     const seconds = state.maxTicks === 0 ? Math.floor(state.tick / C.hz) : Math.ceil((state.maxTicks - state.tick) / C.hz);
     $('clock').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     $('round').hidden = !inSeries();
-    $('round').textContent = `第 ${roundsPlayed + (state.done ? 0 : 1)} 局`;
+    const curRound = roundsPlayed + (state.done ? 0 : 1);
+    $('round').textContent = $('mode').value === 'arena66' ? `第 ${Math.min(66, curRound)}/66 局` : `第 ${curRound} 局`;
+    if ($('mapSize')) $('mapSize').textContent = `${state.cols ?? arenaWidth() / C.cell}×${state.rows ?? arenaHeight() / C.cell}`;
     $('scores').replaceChildren();
     for (let t of state.tanks) {
         let el = document.createElement('div');
@@ -484,11 +498,20 @@ $('reset').onclick = () => {
         freshSeed();
     resetSeries();
 };
+function batchRoundsCount() {
+    const raw = Math.round(Number($('batchRounds')?.value));
+    const n = Number.isFinite(raw) ? A.clamp(raw, 1, 1000) : 66;
+    if ($('batchRounds')) $('batchRounds').value = String(n);
+    return n;
+}
+function syncBatchLabel() {
+    if (!batchRunning) $('batch').textContent = `运行 ${batchRoundsCount()} 场 AI 擂台`;
+}
 $('count').onchange = () => {
     renderSlots();
-    $('batch').textContent = `运行 ${+$('count').value === 4 ? 8 : 6} 场 AI 对局`;
     resetSeries();
 };
+if ($('batchRounds')) $('batchRounds').onchange = syncBatchLabel;
 $('lockSeed').onchange = $('seed').oninput = cancelNextRound;
 $('seed').onchange = () => {
     $('lockSeed').checked = true;
@@ -681,6 +704,10 @@ $('replayfile').onchange = async (e) => {
     e.target.value = '';
 };
 $('batch').onclick = async () => {
+    if (batchRunning) {
+        batchStop = true;
+        return;
+    }
     cancelNextRound();
     let ks = selected();
     if (ks.includes('human')) {
@@ -689,12 +716,16 @@ $('batch').onclick = async () => {
     }
     pause();
     const seconds = +$('seconds').value;
-    const base = Number($('seed').value), limit = seconds ? seconds * C.hz : C.maxTicks, rounds = ks.length === 4 ? 8 : 6;
-    const note = seconds ? '' : `不限时配置下，批测每局限时 ${limit / C.hz} 秒。\n`;
-    $('batch').disabled = true;
-    let stats = ks.map((k, i) => ({ name: label(k), wins: 0, draws: 0, points: 0 }));
+    const base = Number($('seed').value), limit = seconds ? seconds * C.hz : C.maxTicks, rounds = batchRoundsCount();
+    const note = seconds ? '' : `不限时配置下，擂台每局限时 ${limit / C.hz} 秒。\n`;
+    batchRunning = true;
+    batchStop = false;
+    let stats = ks.map(k => ({ name: label(k), wins: 0, draws: 0 }));
+    let done = 0;
     try {
         for (let k = 0; k < rounds; k++) {
+            if (batchStop) break;
+            $('batch').textContent = `停止擂台 (${k + 1}/${rounds})`;
             let seed = (base + Math.floor(k / ks.length)) >>> 0, ids = ks.map((_, i) => (i + k) % ks.length), s = A.create({ seed, players: ids.map(i => label(ks[i])), maxTicks: limit }), b = ids.map((id, i) => makeBot(ks[id], (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
             let ac = [];
             while (!s.done) {
@@ -702,22 +733,28 @@ $('batch').onclick = async () => {
                     ac = b.map((x, i) => s.tanks[i].alive ? A.clean(x.step(A.observe(s, i))) : {});
                 A.step(s, ac);
             }
+            done = k + 1;
             if (s.winner === null)
                 stats.forEach(x => x.draws++);
             else
                 stats[ids[s.winner]].wins++;
-            $('batchout').textContent = note + `已完成 ${k + 1}/${rounds} 场\n` + stats.map(x => `${x.name}: ${x.wins} W / ${x.draws} D`).join('\n');
+            const board = [...stats].sort((a, b) => b.wins - a.wins);
+            $('batchout').textContent = note + `已完成 ${done}/${rounds} 场\n` + board.map(x => `${x.name}: ${x.wins} W / ${x.draws} D (${(x.wins * 100 / done).toFixed(1)}%)`).join('\n');
             await new Promise(r => setTimeout(r, 0));
         }
+        if (batchStop) $('batchout').textContent += '\n已手动停止。';
     }
     catch (e) {
         $('batchout').textContent = note + '测试失败: ' + e.message;
     }
     finally {
-        $('batch').disabled = false;
+        batchRunning = false;
+        batchStop = false;
+        syncBatchLabel();
     }
 };
 renderSlots();
+syncBatchLabel();
 freshSeed();
 resetSeries();
 requestAnimationFrame(loop);

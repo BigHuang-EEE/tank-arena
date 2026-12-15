@@ -5,7 +5,7 @@
         root.Arena = factory();
 })(globalThis, function () {
     'use strict';
-    const VERSION = 5;
+    const VERSION = 6;
     const C = Object.freeze({
         width: 960,
         height: 600,
@@ -30,7 +30,7 @@
         pickupGapMin: 15,
         pickupGapMax: 25,
         pickupLimit: 2,
-        laserRange: 1600,
+        laserRange: 2200,
         chainBounces: 2,
         chainInterval: 6,
         homingSpeed: 205,
@@ -78,8 +78,27 @@
         }
         return a;
     }
+    const MAPS = [
+        // Compact fast skirmishes
+        { cols: 5, rows: 4, openMin: .24, openMax: .44, branch: .25 },
+        { cols: 6, rows: 4, openMin: .22, openMax: .42, branch: .22 },
+        { cols: 6, rows: 5, openMin: .20, openMax: .40, branch: .20 },
+        // Classic medium arenas
+        { cols: 7, rows: 5, openMin: .18, openMax: .40, branch: .20 },
+        { cols: 8, rows: 5, openMin: .18, openMax: .42, branch: .25 },
+        { cols: 8, rows: 6, openMin: .16, openMax: .36, branch: .18 },
+        { cols: 9, rows: 5, openMin: .16, openMax: .38, branch: .22 },
+        // Large intricate labyrinths
+        { cols: 9, rows: 6, openMin: .12, openMax: .30, branch: .16 },
+        { cols: 10, rows: 6, openMin: .10, openMax: .28, branch: .18 },
+        { cols: 10, rows: 7, openMin: .10, openMax: .26, branch: .15 },
+        { cols: 11, rows: 7, openMin: .08, openMax: .24, branch: .20 },
+        { cols: 12, rows: 8, openMin: .08, openMax: .22, branch: .18 }
+    ];
     function maze(seed) {
-        let r = rng(seed), nx = C.width / C.cell, ny = C.height / C.cell, edges = [], adj = Array.from({ length: nx * ny }, () => []), centers = [];
+        const r = rng(seed), spec = MAPS[Math.floor(r() * MAPS.length)];
+        const nx = spec.cols, ny = spec.rows, width = nx * C.cell, height = ny * C.cell;
+        let edges = [], adj = Array.from({ length: nx * ny }, () => []), centers = [];
         for (let y = 0; y < ny; y++)
             for (let x = 0; x < nx; x++) {
                 let a = y * nx + x;
@@ -93,31 +112,35 @@
                     adj[b].push(e);
                 }
             }
-        let seen = new Set([0]), stack = [0];
-        while (stack.length) {
-            let a = stack.at(-1), opts = adj[a].filter(e => !seen.has(e.a === a ? e.b : e.a));
+        // Growing-tree spanning maze mixes DFS corridors with Prim-style junctions.
+        const origin = Math.floor(r() * nx * ny);
+        let seen = new Set([origin]), active = [origin];
+        while (active.length) {
+            const pick = r() < spec.branch ? Math.floor(r() * active.length) : active.length - 1;
+            let a = active[pick], opts = adj[a].filter(e => !seen.has(e.a === a ? e.b : e.a));
             if (!opts.length) {
-                stack.pop();
+                active.splice(pick, 1);
                 continue;
             }
             let e = opts[Math.floor(r() * opts.length)], b = e.a === a ? e.b : e.a;
             e.open = true;
             seen.add(b);
-            stack.push(b);
+            active.push(b);
         }
+        const openRate = spec.openMin + r() * (spec.openMax - spec.openMin);
         for (let e of edges)
-            if (!e.open && r() < .38)
+            if (!e.open && r() < openRate)
                 e.open = true;
         let walls = edges.filter(e => !e.open).map(e => e.wall);
-        walls.push({ x: 0, y: 0, w: C.width, h: C.wall }, { x: 0, y: C.height - C.wall, w: C.width, h: C.wall }, { x: 0, y: 0, w: C.wall, h: C.height }, { x: C.width - C.wall, y: 0, w: C.wall, h: C.height });
-        return { walls, centers };
+        walls.push({ x: 0, y: 0, w: width, h: C.wall }, { x: 0, y: height - C.wall, w: width, h: C.wall }, { x: 0, y: 0, w: C.wall, h: height }, { x: width - C.wall, y: 0, w: C.wall, h: height });
+        return { walls, centers, width, height, cols: nx, rows: ny };
     }
     function overlaps(x, y, r, w) {
         let dx = x - clamp(x, w.x, w.x + w.w), dy = y - clamp(y, w.y, w.y + w.h);
         return dx * dx + dy * dy < r * r;
     }
-    function clear(x, y, r, walls) {
-        return x >= r && y >= r && x <= C.width - r && y <= C.height - r && !walls.some(w => overlaps(x, y, r, w));
+    function clear(x, y, r, walls, width = C.width, height = C.height) {
+        return x >= r && y >= r && x <= width - r && y <= height - r && !walls.some(w => overlaps(x, y, r, w));
     }
     function rectHit(x, y, dx, dy, w, pad = 0) {
         let lo = -Infinity, hi = Infinity, nx = 0, ny = 0;
@@ -189,10 +212,13 @@
     function create({ seed = 1, players = ['A', 'B'], maxTicks = C.maxTicks } = {}) {
         if (players.length < 2 || players.length > 4)
             throw Error('2–4 players required');
-        const r = rng(seed ^ 0x1234), { walls, centers } = maze(seed);
+        const r = rng(seed ^ 0x1234), { walls, centers, width, height, cols, rows } = maze(seed);
+        const minGap = Math.max(240, Math.min(width, height) * .42);
         let pool = shuffle([...centers], r), slots = [];
         for (let i = 0; i < players.length; i++) {
-            let eligible = pool.filter(p => slots.every(q => dist(p, q) >= 240));
+            let eligible = pool.filter(p => slots.every(q => dist(p, q) >= minGap));
+            if (!eligible.length && minGap > 240)
+                eligible = pool.filter(p => slots.every(q => dist(p, q) >= 240));
             let p = (eligible.length ? eligible : pool)[0];
             slots.push(p);
             pool = pool.filter(q => q !== p);
@@ -201,6 +227,10 @@
             seed: seed >>> 0,
             tick: 0,
             maxTicks,
+            width,
+            height,
+            cols,
+            rows,
             walls,
             centers,
             tanks: players.map((name, id) => ({
@@ -247,22 +277,25 @@
     }
     function observe(s, id) {
         let t = s.tanks[id];
+        const width = s.width ?? C.width, height = s.height ?? C.height;
+        const cols = s.cols ?? width / C.cell, rows = s.rows ?? height / C.cell;
         return {
             version: VERSION,
             tick: s.tick,
             timeLeft: s.maxTicks === 0 ? null : (s.maxTicks - s.tick) / C.hz,
-            arena: { width: C.width, height: C.height },
+            arena: { width, height, cell: C.cell, cols, rows },
             self: { ...t },
             enemies: s.tanks.filter(t => t.id !== id).map(t => ({ ...t })),
             walls: s.walls.map(w => ({ ...w })),
             bullets: s.bullets.map(b => ({ ...b })),
             pickups: s.pickups.map(p => ({ ...p })),
-            constants: { ...C }
+            constants: { ...C, width, height }
         };
     }
     function muzzle(s, t, pad, heading = t.angle) {
         let x = t.x + Math.cos(heading) * (C.radius + 7), y = t.y + Math.sin(heading) * (C.radius + 7);
-        return clear(x, y, pad, s.walls) && !s.walls.some(w => segmentRect(t.x, t.y, x, y, w, pad) !== null) ? { x, y } : null;
+        const width = s.width ?? C.width, height = s.height ?? C.height;
+        return clear(x, y, pad, s.walls, width, height) && !s.walls.some(w => segmentRect(t.x, t.y, x, y, w, pad) !== null) ? { x, y } : null;
     }
     function trace(s, b, dx, dy, pad, maxBounce, hit, segments) {
         for (let n = 0; n < 20; n++) {
@@ -322,7 +355,7 @@
         return { x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed,
             owner, ttl, bounces: 0, type, age: 0 };
     }
-    function burstOrigin(walls, { x, y }) {
+    function burstOrigin(walls, { x, y }, width = C.width, height = C.height) {
         // Trace requires a free starting point, including at joins between padded walls.
         const pad = C.shrapnelRadius + .001;
         const inside = (px, py, w) => px > w.x - pad && px < w.x + w.w + pad
@@ -338,7 +371,7 @@
         let best = null, distance = Infinity;
         for (const px of xs) for (const py of ys) {
             const d = Math.hypot(px - x, py - y);
-            if (d >= distance || px < pad || py < pad || px > C.width - pad || py > C.height - pad
+            if (d >= distance || px < pad || py < pad || px > width - pad || py > height - pad
                 || walls.some(w => inside(px, py, w)))
                 continue;
             best = { x: px, y: py };
@@ -349,7 +382,7 @@
     function detonate(s, b, fragments) {
         const { owner, x, y } = b, heading = Math.atan2(b.vy, b.vx);
         s.events.push({ type: 'frag', x, y, owner });
-        const origin = burstOrigin(s.walls, b);
+        const origin = burstOrigin(s.walls, b, s.width ?? C.width, s.height ?? C.height);
         if (!origin)
             return;
         for (let k = 0; k < C.shrapnelCount; k++)
@@ -359,14 +392,15 @@
         if (s.done)
             return s;
         let dt = 1 / C.hz;
+        const width = s.width ?? C.width, height = s.height ?? C.height;
         s.events = [];
         let old = s.tanks.map(t => ({ ...t })), proposed = s.tanks.map((t, i) => {
             if (!t.alive)
                 return { ...t };
             let a = clean(actions[i]), h = a.turn ? angle(t.angle + a.turn * C.turn * dt) : t.angle, v = a.throttle * (a.throttle >= 0 ? C.speed : C.reverse) * dt, x = t.x + Math.cos(h) * v, y = t.y + Math.sin(h) * v;
-            if (!clear(x, t.y, C.radius, s.walls))
+            if (!clear(x, t.y, C.radius, s.walls, width, height))
                 x = t.x;
-            if (!clear(x, y, C.radius, s.walls))
+            if (!clear(x, y, C.radius, s.walls, width, height))
                 y = t.y;
             return { ...t, x, y, angle: h, cooldown: Math.max(0, t.cooldown - 1) };
         });

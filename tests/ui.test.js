@@ -27,6 +27,9 @@ function mount() {
         const option = entries.find(s => s.includes('selected')) || entries[0];
         dom[id].value = option.match(/value="([^"]+)"/)[1];
     }
+    for (const [, id, val] of html.matchAll(/<input[^>]*\bid="(\w+)"[^>]*\bvalue="([^"]+)"/g)) {
+        dom[id].value = val;
+    }
     let seed = 5;
     const world = vm.createContext({
         document,window:{matchMedia:()=>({matches:false}),addEventListener:(key,fn)=>handlers[key]=fn},
@@ -41,6 +44,8 @@ function mount() {
 
 function startBots() {
     const ui = mount();
+    ui.dom.count.value = '2';
+    ui.dom.count.onchange();
     const seats = ui.dom.slots.children.map(row => row.children[1]);
     seats[0].value = 'scout';
     seats[1].value = 'orbit';
@@ -84,7 +89,9 @@ test('standalone bundle boots, handles short taps, keyboard, pause, single tick 
 });
 
 test('guide uses dashed canvas path and final blast fades without advancing the match', () => {
-    const {run,calls} = mount();
+    const {dom,run,calls} = mount();
+    dom.count.value = '2';
+    dom.count.onchange();
     run("state.walls=state.walls.slice(-4);Object.assign(state.tanks[0],{x:100,y:200,angle:0,skill:'laser'});Object.assign(state.tanks[1],{x:300,y:200});draw()");
     assert(calls.some(c=>c[0]==='setLineDash' && c[1].length===2));
     assert(calls.some(c=>c[0]==='lineTo' && c[1]===284 && c[2]===200));
@@ -102,12 +109,13 @@ test('guide uses dashed canvas path and final blast fades without advancing the 
     assert.equal(run('JSON.stringify(state)'),snapshot);
 });
 
-test('v5 CLI demo plays once, rejects old, truncated, extra and oversized replays', async () => {
+test('v6 CLI demo plays once, rejects old, truncated, extra and oversized replays', async () => {
     const {run,dom,load} = mount();
     const demo=JSON.parse(fs.readFileSync(require.resolve('../demo-replay.json'),'utf8'));
+    assert.equal(demo.version, 6);
     assert.equal(demo.maxTicks, 2700);
-    await load({...demo,version:4});
-    assert.match(dom.status.textContent,/v5/);
+    await load({...demo,version:5});
+    assert.match(dom.status.textContent,/v6/);
     await load({...demo,frames:demo.frames.slice(0,-1)});
     assert.match(dom.status.textContent,/缺少/);
     await load({...demo,maxTicks:0,frames:[...demo.frames,demo.frames[0]]});
@@ -127,8 +135,8 @@ test('v5 CLI demo plays once, rejects old, truncated, extra and oversized replay
     run('loop(2000)');
     assert(!run('running'));
     assert.equal(run('state.winner'),1);
-    assert.equal(run('state.tick'),94);
-    assert.equal(dom.clock.textContent,'01:27');
+    assert.equal(run('state.tick'),135);
+    assert.equal(dom.clock.textContent,'01:26');
     assert.equal(run('roundsPlayed'),0);
     dom.start.onclick();
     assert.equal(run('state.seed'), 123);
@@ -171,9 +179,9 @@ test('export retains the completed untimed round while playing the next, and pla
     dom.save.onclick();
     const first = run('saved');
     const data = JSON.parse(first);
-    assert.equal(data.version, 5);
+    assert.equal(data.version, 6);
     assert.equal(data.maxTicks, 0);
-    assert.equal(data.frames.length, 32);
+    assert.equal(data.frames.length, 45);
     run('loop(1600);loop(1700);saved=null');
     dom.save.onclick();
     assert.equal(run('saved'), first);
@@ -181,9 +189,9 @@ test('export retains the completed untimed round while playing the next, and pla
     await load(data);
     finishRound(run);
     run('loop(4000)');
-    assert(run('!running && state.done && state.tick === 94 && state.winner === 1'));
+    assert(run('!running && state.done && state.tick === 135 && state.winner === 1'));
     assert.equal(run('wins.join()'), '0,2');
-    assert.equal(dom.clock.textContent, '00:03');
+    assert.equal(dom.clock.textContent, '00:04');
 });
 
 test('recording limit never ends the match or exports a truncated replay', () => {
@@ -243,13 +251,16 @@ test('draws award no wins, timed single games and manual stepping stop at the re
     assert.equal(dom.clock.textContent, '01:00');
     finishRound(run);
     run('loop(5200)');
-    assert.equal(dom.clock.textContent, '00:57');
+    assert.equal(dom.clock.textContent, '00:56');
     assert(run('state.done && !running'));
     assert(dom.round.hidden);
 });
 
 test('untimed batch applies a 90 second cap to stalemates without changing the live match', async () => {
     const {dom,run} = startBots();
+    assert.equal(dom.batchRounds.value, '66');
+    dom.batchRounds.value = '6';
+    dom.batchRounds.onchange();
     run(`makeBot=()=>({step(o){
         if(o.timeLeft === null || o.tick >= 2700) throw Error("Unbounded batch");
         return {};
@@ -261,9 +272,13 @@ test('untimed batch applies a 90 second cap to stalemates without changing the l
     assert(run('state.maxTicks === 0 && state.tick === 0 && !running'));
 });
 
-test('four-way browser batch rotates every controller across all seats twice',async()=>{
+test('default 4-way arena defaults to 66 rounds and rotates every controller across all seats',async()=>{
     const {run,dom}=mount();
-    dom.count.value='4';dom.count.onchange();
+    assert.equal(dom.count.value, '4');
+    assert.equal(dom.batchRounds.value, '66');
+    assert.match(dom.batch.textContent, /66/);
+    dom.batchRounds.value = '8';
+    dom.batchRounds.onchange();
     run("document.querySelectorAll('.slot select')[0].value='rookie';var orders=[];const original=makeBot;makeBot=(k,seed,i)=>{orders.push([k,seed,i]);return original(k,seed,i)}");
     await dom.batch.onclick();
     assert.match(dom.batchout.textContent,/8\/8/);
@@ -381,29 +396,29 @@ test('replay seeking is silent, reversible and handles a partial final decision'
     finishRound(run);
     await load(require('../demo-replay.json'));
     assert(!dom.replayProgress.hidden);
-    assert.equal(+dom.seek.max, 32);
+    assert.equal(+dom.seek.max, 45);
     run('var played=0; sound.play=()=>played++');
-    for (const target of [16, 32, 0, 16]) {
+    for (const target of [16, 45, 0, 16]) {
         calls.length = 0;
         dom.seek.value = String(target);
         dom.seek.oninput();
         assert(calls.length > 0);
-        assert.equal(run('state.tick'), Math.min(94, target * 3));
+        assert.equal(run('state.tick'), Math.min(135, target * 3));
         assert(run('!running && !nextRoundAt && !played && !controllers.length'));
         assert.equal(run('wins.join()'), '0,1');
-        assert.equal(!!dom.winner.textContent, target === 32);
+        assert.equal(!!dom.winner.textContent, target === 45);
     }
-    assert.match(dom.replayTime.textContent, /00:01\.6.*00:03\.1/);
+    assert.match(dom.replayTime.textContent, /00:01\.6.*00:04\.5/);
     dom.pause.onclick();
     finishRound(run);
-    assert(run('state.tick===94 && state.winner===1'));
+    assert(run('state.tick===135 && state.winner===1'));
     dom.reset.onclick();
     assert(dom.replayProgress.hidden);
 });
 
 test('seeking across checkpoints matches sequential playback even after revisiting a frame', async () => {
     const { dom, run, load } = mount();
-    const r = { version: 5, seed: 928, players: ['A', 'B'], maxTicks: 1001, frames: Array(334).fill([{}, {}]) };
+    const r = { version: 6, seed: 928, players: ['A', 'B'], maxTicks: 1001, frames: Array(334).fill([{}, {}]) };
     await load(r);
     for (const frame of [209, 12, 334, 301, 100, 0, 209, 100]) {
         dom.seek.value = String(frame);
@@ -432,8 +447,8 @@ test('HiDPI scales only the backing store and the frame loop interpolates betwee
         Object.assign(state.tanks[0],{x:100,y:100,angle:0});
         state.walls=state.walls.slice(-4);`);
     handlers.resize();
-    assert.equal(dom.arena.width, 1920);
-    assert.equal(dom.arena.height, 1200);
+    assert.equal(dom.arena.width, run('state.width * 2'));
+    assert.equal(dom.arena.height, run('state.height * 2'));
     assert.equal(run('transforms[0].join()'), '2,0,0,2,0,0');
     press(handlers, 'w');
     run('loop(10)');

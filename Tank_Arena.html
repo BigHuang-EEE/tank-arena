@@ -58,9 +58,11 @@ select {
 
 .topbar,.config h2{min-height:48px}
 #round{font-weight:650;white-space:nowrap}
+.map-size{font:12px var(--mono);color:var(--muted);white-space:nowrap}
 #status{margin-right:auto;font-weight:550;overflow-wrap:anywhere}
 #clock{font:700 24px var(--mono);letter-spacing:-.5px}
-canvas{display:block;width:100%;height:auto;background:#fff;border:1px solid #181818;border-radius:3px;touch-action:none}
+.stage{display:flex;align-items:center;justify-content:center;min-height:min(52vh,460px);padding:8px;background:#ecebe4;border:1px solid var(--line);border-radius:4px}
+canvas{display:block;width:min(100%,calc(var(--mw,960) * 1px),calc(min(68vh,640px) * var(--mw,960) / var(--mh,600)));aspect-ratio:var(--mw,960)/var(--mh,600);height:auto;background:#fff;border:1px solid #181818;border-radius:2px;touch-action:none}
 .controls{margin-top:12px;flex-wrap:wrap}
 #save{margin-left:auto}
 #replayProgress{display:flex;gap:12px;align-items:center;margin-top:10px}
@@ -79,6 +81,8 @@ kbd{display:inline-block;min-width:21px;padding:3px 5px;border:1px solid var(--b
 label{display:block;font-size:12px;color:var(--muted)}
 .grid label,.seed-head{margin-bottom:5px}
 .config select,#seed,#upload,#batch{width:100%;height:34px}
+.arena-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+#batchRounds{width:88px;height:32px;font-family:var(--mono)}
 .seed-head{margin-top:10px}
 .seed-head label:last-child{display:flex;align-items:center;gap:5px;cursor:pointer}
 input[type=checkbox]{width:14px;height:14px;margin:0;accent-color:var(--ink)}
@@ -130,6 +134,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
   #mute,#rules{padding-inline:7px}
   .topbar{min-height:40px}
   #clock{font-size:20px}
+  .stage{min-height:0;padding:4px}
   .controls{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));margin-top:10px}
   .controls>*{grid-column:span 4}
   #pause,#step{grid-column:span 2}
@@ -161,10 +166,13 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
   <section class="game">
     <div class="topbar">
       <span id="round">第 1 局</span>
+      <span id="mapSize" class="map-size"></span>
       <span id="status" role="status">准备开始</span>
       <span id="clock">00:00</span>
     </div>
-    <canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
+    <div class="stage">
+      <canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
+    </div>
     <div class="controls">
       <button class="primary" id="start">开始比赛</button>
       <button id="pause">暂停</button>
@@ -212,13 +220,13 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         <div class="format">
           <label for="mode">赛制</label>
           <select id="mode">
-            <option value="endless" selected>无限连战</option><option value="first5">抢 5 胜</option><option value="single">单局</option>
+            <option value="endless" selected>无限连战</option><option value="arena66">66 局擂台</option><option value="first5">抢 5 胜</option><option value="single">单局</option>
           </select>
         </div>
         <div>
           <label for="count">参赛席位</label>
           <select id="count">
-            <option value="2">1v1</option><option value="3">三方混战</option><option value="4">四方混战</option>
+            <option value="2">1v1</option><option value="3">三方混战</option><option value="4" selected>四方混战</option>
           </select>
         </div>
         <div>
@@ -243,8 +251,12 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
       <div id="log" class="log"></div>
     </section>
     <section>
-      <h2>批量测试</h2>
-      <button id="batch">运行 6 场 AI 对局</button>
+      <h2>AI 擂台</h2>
+      <div class="arena-row">
+        <label for="batchRounds">擂台场次</label>
+        <input id="batchRounds" type="number" min="1" max="1000" value="66">
+      </div>
+      <button id="batch">运行 66 场 AI 擂台</button>
       <div id="batchout" aria-live="polite"></div>
     </section>
   </aside>
@@ -255,15 +267,15 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
   <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
   <p>选择两个玩家席位即可同屏对战。玩家 1 用 WASD 驾驶，空格或 Q 发射。玩家 2 用方向键驾驶，回车或斜杠键 / 发射。</p>
   <p>按 P 暂停或继续，R 立即开新局，M 开关音效。在输入框或下拉框中操作时快捷键暂停响应。</p>
-  <p>默认无限连战，局间停留约 1.5 秒，按席位累计胜场。抢 5 胜由先赢五局的席位夺冠，再点开始重开系列赛。单局打完即停。重置地图或更换阵容、赛制、时限会清零比分。</p>
-  <p>默认不限时，时钟显示已用时间。选择 60、90 或 120 秒后改为倒计时。不限时配置下，批量测试每局限时 90 秒。</p>
+  <p>每局由地图种子随机生成不同尺寸与复杂度的连通迷宫，涵盖小型紧凑巷战（5×4 起）到大型复杂迷宫（最大 12×8）。</p>
+  <p>默认四方混战、无限连战与不限时。也可切换 66 局擂台、抢 5 胜或单局，或在右侧「AI 擂台」运行多场（默认 66 场）纯 AI 换位评测。不限时配置下，AI 擂台每局限时 90 秒。</p>
   <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
   <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
   <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
   <p><b class="scatter">扇形霰弹</b>　一次扇形齐射五枚小弹，受墙阻挡的方向无法发射。</p>
   <p><b class="frag">爆裂弹</b>　发射 0.2 秒后再次发射即可引爆，长按会尽早引爆。两秒后自动引爆，八向破片可直接击中自己。</p>
-  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v5 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
+  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v6 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
   <p class="muted">内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
 </dialog>
 <input type="file" id="replayfile" accept=".json" hidden>
@@ -274,7 +286,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         root.Arena = factory();
 })(globalThis, function () {
     'use strict';
-    const VERSION = 5;
+    const VERSION = 6;
     const C = Object.freeze({
         width: 960,
         height: 600,
@@ -299,7 +311,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         pickupGapMin: 15,
         pickupGapMax: 25,
         pickupLimit: 2,
-        laserRange: 1600,
+        laserRange: 2200,
         chainBounces: 2,
         chainInterval: 6,
         homingSpeed: 205,
@@ -347,8 +359,27 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         }
         return a;
     }
+    const MAPS = [
+        // Compact fast skirmishes
+        { cols: 5, rows: 4, openMin: .24, openMax: .44, branch: .25 },
+        { cols: 6, rows: 4, openMin: .22, openMax: .42, branch: .22 },
+        { cols: 6, rows: 5, openMin: .20, openMax: .40, branch: .20 },
+        // Classic medium arenas
+        { cols: 7, rows: 5, openMin: .18, openMax: .40, branch: .20 },
+        { cols: 8, rows: 5, openMin: .18, openMax: .42, branch: .25 },
+        { cols: 8, rows: 6, openMin: .16, openMax: .36, branch: .18 },
+        { cols: 9, rows: 5, openMin: .16, openMax: .38, branch: .22 },
+        // Large intricate labyrinths
+        { cols: 9, rows: 6, openMin: .12, openMax: .30, branch: .16 },
+        { cols: 10, rows: 6, openMin: .10, openMax: .28, branch: .18 },
+        { cols: 10, rows: 7, openMin: .10, openMax: .26, branch: .15 },
+        { cols: 11, rows: 7, openMin: .08, openMax: .24, branch: .20 },
+        { cols: 12, rows: 8, openMin: .08, openMax: .22, branch: .18 }
+    ];
     function maze(seed) {
-        let r = rng(seed), nx = C.width / C.cell, ny = C.height / C.cell, edges = [], adj = Array.from({ length: nx * ny }, () => []), centers = [];
+        const r = rng(seed), spec = MAPS[Math.floor(r() * MAPS.length)];
+        const nx = spec.cols, ny = spec.rows, width = nx * C.cell, height = ny * C.cell;
+        let edges = [], adj = Array.from({ length: nx * ny }, () => []), centers = [];
         for (let y = 0; y < ny; y++)
             for (let x = 0; x < nx; x++) {
                 let a = y * nx + x;
@@ -362,31 +393,35 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
                     adj[b].push(e);
                 }
             }
-        let seen = new Set([0]), stack = [0];
-        while (stack.length) {
-            let a = stack.at(-1), opts = adj[a].filter(e => !seen.has(e.a === a ? e.b : e.a));
+        // Growing-tree spanning maze mixes DFS corridors with Prim-style junctions.
+        const origin = Math.floor(r() * nx * ny);
+        let seen = new Set([origin]), active = [origin];
+        while (active.length) {
+            const pick = r() < spec.branch ? Math.floor(r() * active.length) : active.length - 1;
+            let a = active[pick], opts = adj[a].filter(e => !seen.has(e.a === a ? e.b : e.a));
             if (!opts.length) {
-                stack.pop();
+                active.splice(pick, 1);
                 continue;
             }
             let e = opts[Math.floor(r() * opts.length)], b = e.a === a ? e.b : e.a;
             e.open = true;
             seen.add(b);
-            stack.push(b);
+            active.push(b);
         }
+        const openRate = spec.openMin + r() * (spec.openMax - spec.openMin);
         for (let e of edges)
-            if (!e.open && r() < .38)
+            if (!e.open && r() < openRate)
                 e.open = true;
         let walls = edges.filter(e => !e.open).map(e => e.wall);
-        walls.push({ x: 0, y: 0, w: C.width, h: C.wall }, { x: 0, y: C.height - C.wall, w: C.width, h: C.wall }, { x: 0, y: 0, w: C.wall, h: C.height }, { x: C.width - C.wall, y: 0, w: C.wall, h: C.height });
-        return { walls, centers };
+        walls.push({ x: 0, y: 0, w: width, h: C.wall }, { x: 0, y: height - C.wall, w: width, h: C.wall }, { x: 0, y: 0, w: C.wall, h: height }, { x: width - C.wall, y: 0, w: C.wall, h: height });
+        return { walls, centers, width, height, cols: nx, rows: ny };
     }
     function overlaps(x, y, r, w) {
         let dx = x - clamp(x, w.x, w.x + w.w), dy = y - clamp(y, w.y, w.y + w.h);
         return dx * dx + dy * dy < r * r;
     }
-    function clear(x, y, r, walls) {
-        return x >= r && y >= r && x <= C.width - r && y <= C.height - r && !walls.some(w => overlaps(x, y, r, w));
+    function clear(x, y, r, walls, width = C.width, height = C.height) {
+        return x >= r && y >= r && x <= width - r && y <= height - r && !walls.some(w => overlaps(x, y, r, w));
     }
     function rectHit(x, y, dx, dy, w, pad = 0) {
         let lo = -Infinity, hi = Infinity, nx = 0, ny = 0;
@@ -458,10 +493,13 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
     function create({ seed = 1, players = ['A', 'B'], maxTicks = C.maxTicks } = {}) {
         if (players.length < 2 || players.length > 4)
             throw Error('2–4 players required');
-        const r = rng(seed ^ 0x1234), { walls, centers } = maze(seed);
+        const r = rng(seed ^ 0x1234), { walls, centers, width, height, cols, rows } = maze(seed);
+        const minGap = Math.max(240, Math.min(width, height) * .42);
         let pool = shuffle([...centers], r), slots = [];
         for (let i = 0; i < players.length; i++) {
-            let eligible = pool.filter(p => slots.every(q => dist(p, q) >= 240));
+            let eligible = pool.filter(p => slots.every(q => dist(p, q) >= minGap));
+            if (!eligible.length && minGap > 240)
+                eligible = pool.filter(p => slots.every(q => dist(p, q) >= 240));
             let p = (eligible.length ? eligible : pool)[0];
             slots.push(p);
             pool = pool.filter(q => q !== p);
@@ -470,6 +508,10 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
             seed: seed >>> 0,
             tick: 0,
             maxTicks,
+            width,
+            height,
+            cols,
+            rows,
             walls,
             centers,
             tanks: players.map((name, id) => ({
@@ -516,22 +558,25 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
     }
     function observe(s, id) {
         let t = s.tanks[id];
+        const width = s.width ?? C.width, height = s.height ?? C.height;
+        const cols = s.cols ?? width / C.cell, rows = s.rows ?? height / C.cell;
         return {
             version: VERSION,
             tick: s.tick,
             timeLeft: s.maxTicks === 0 ? null : (s.maxTicks - s.tick) / C.hz,
-            arena: { width: C.width, height: C.height },
+            arena: { width, height, cell: C.cell, cols, rows },
             self: { ...t },
             enemies: s.tanks.filter(t => t.id !== id).map(t => ({ ...t })),
             walls: s.walls.map(w => ({ ...w })),
             bullets: s.bullets.map(b => ({ ...b })),
             pickups: s.pickups.map(p => ({ ...p })),
-            constants: { ...C }
+            constants: { ...C, width, height }
         };
     }
     function muzzle(s, t, pad, heading = t.angle) {
         let x = t.x + Math.cos(heading) * (C.radius + 7), y = t.y + Math.sin(heading) * (C.radius + 7);
-        return clear(x, y, pad, s.walls) && !s.walls.some(w => segmentRect(t.x, t.y, x, y, w, pad) !== null) ? { x, y } : null;
+        const width = s.width ?? C.width, height = s.height ?? C.height;
+        return clear(x, y, pad, s.walls, width, height) && !s.walls.some(w => segmentRect(t.x, t.y, x, y, w, pad) !== null) ? { x, y } : null;
     }
     function trace(s, b, dx, dy, pad, maxBounce, hit, segments) {
         for (let n = 0; n < 20; n++) {
@@ -591,7 +636,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         return { x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed,
             owner, ttl, bounces: 0, type, age: 0 };
     }
-    function burstOrigin(walls, { x, y }) {
+    function burstOrigin(walls, { x, y }, width = C.width, height = C.height) {
         // Trace requires a free starting point, including at joins between padded walls.
         const pad = C.shrapnelRadius + .001;
         const inside = (px, py, w) => px > w.x - pad && px < w.x + w.w + pad
@@ -607,7 +652,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         let best = null, distance = Infinity;
         for (const px of xs) for (const py of ys) {
             const d = Math.hypot(px - x, py - y);
-            if (d >= distance || px < pad || py < pad || px > C.width - pad || py > C.height - pad
+            if (d >= distance || px < pad || py < pad || px > width - pad || py > height - pad
                 || walls.some(w => inside(px, py, w)))
                 continue;
             best = { x: px, y: py };
@@ -618,7 +663,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
     function detonate(s, b, fragments) {
         const { owner, x, y } = b, heading = Math.atan2(b.vy, b.vx);
         s.events.push({ type: 'frag', x, y, owner });
-        const origin = burstOrigin(s.walls, b);
+        const origin = burstOrigin(s.walls, b, s.width ?? C.width, s.height ?? C.height);
         if (!origin)
             return;
         for (let k = 0; k < C.shrapnelCount; k++)
@@ -628,14 +673,15 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         if (s.done)
             return s;
         let dt = 1 / C.hz;
+        const width = s.width ?? C.width, height = s.height ?? C.height;
         s.events = [];
         let old = s.tanks.map(t => ({ ...t })), proposed = s.tanks.map((t, i) => {
             if (!t.alive)
                 return { ...t };
             let a = clean(actions[i]), h = a.turn ? angle(t.angle + a.turn * C.turn * dt) : t.angle, v = a.throttle * (a.throttle >= 0 ? C.speed : C.reverse) * dt, x = t.x + Math.cos(h) * v, y = t.y + Math.sin(h) * v;
-            if (!clear(x, t.y, C.radius, s.walls))
+            if (!clear(x, t.y, C.radius, s.walls, width, height))
                 x = t.x;
-            if (!clear(x, y, C.radius, s.walls))
+            if (!clear(x, y, C.radius, s.walls, width, height))
                 y = t.y;
             return { ...t, x, y, angle: h, cooldown: Math.max(0, t.cooldown - 1) };
         });
@@ -1305,7 +1351,10 @@ const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 10
 let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
 let mouseDown = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
 const inSeries = () => !replay && $('mode').value !== 'single';
-const champion = () => $('mode').value === 'first5' && wins.some(n => n >= 5);
+const champion = () => ($('mode').value === 'first5' && wins.some(n => n >= 5)) || ($('mode').value === 'arena66' && roundsPlayed >= 66);
+const arenaWidth = () => state?.width || C.width;
+const arenaHeight = () => state?.height || C.height;
+let batchRunning = false, batchStop = false;
 const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie', viper: 'Viper' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
@@ -1489,6 +1538,10 @@ function tick() {
     }
 }
 function resultText() {
+    if (inSeries() && champion() && $('mode').value === 'arena66') {
+        const top = Math.max(...wins), leaders = state.tanks.filter(t => wins[t.id] === top);
+        return leaders.length === 1 ? `${leaders[0].name} 夺冠（${top}/66 胜）` : `66 局擂台并列第一（${top} 胜）`;
+    }
     if (state.winner === null) return '平局';
     const name = state.tanks[state.winner].name;
     return inSeries() && champion() ? `${name} 获胜 · 总冠军` : `${name} 获胜`;
@@ -1513,12 +1566,13 @@ function caption(text, x, y) {
     ctx.fillText(text, x, y, 100);
 }
 function resultCard() {
+    const W = arenaWidth(), H = arenaHeight();
     const series = inSeries(), champ = series && champion();
-    const width = series ? Math.max(352, 136 * state.tanks.length) : 292;
-    const height = series ? (champ ? 124 : 112) : 68, x = (C.width - width) / 2;
-    const dead = state.tanks.filter(t => !t.alive && Math.abs(t.x - C.width / 2) < width / 2 + 65);
-    const y = [64, 22, (C.height - height) / 2, C.height - height - 22]
-        .find(top => dead.every(t => t.y < top - 65 || t.y > top + height + 65)) ?? 64;
+    const width = Math.min(W - 24, series ? Math.max(352, 136 * state.tanks.length) : 292);
+    const height = series ? (champ ? 124 : 112) : 68, x = (W - width) / 2;
+    const dead = state.tanks.filter(t => !t.alive && Math.abs(t.x - W / 2) < width / 2 + 65);
+    const y = [64, 22, (H - height) / 2, H - height - 22]
+        .find(top => top >= 12 && top + height <= H - 12 && dead.every(t => t.y < top - 65 || t.y > top + height + 65)) ?? Math.max(16, (H - height) / 2);
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = 'rgba(255,255,252,.96)';
@@ -1570,17 +1624,18 @@ function resultCard() {
     ctx.restore();
 }
 function drawGrid() {
+    const W = arenaWidth(), H = arenaHeight();
     ctx.save();
     ctx.strokeStyle = 'rgba(24,24,27,.035)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = C.cell; x < C.width; x += C.cell) {
+    for (let x = C.cell; x < W; x += C.cell) {
         ctx.moveTo(x, 0);
-        ctx.lineTo(x, C.height);
+        ctx.lineTo(x, H);
     }
-    for (let y = C.cell; y < C.height; y += C.cell) {
+    for (let y = C.cell; y < H; y += C.cell) {
         ctx.moveTo(0, y);
-        ctx.lineTo(C.width, y);
+        ctx.lineTo(W, y);
     }
     ctx.stroke();
     ctx.restore();
@@ -1602,8 +1657,11 @@ function drawSpawnBeacons(view) {
 }
 function draw(alpha = 1) {
     if (!state) return;
+    const W = arenaWidth(), H = arenaHeight();
+    canvas.style?.setProperty('--mw', String(W));
+    canvas.style?.setProperty('--mh', String(H));
     const dpr = ctx.setTransform ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const width = Math.round(C.width * dpr), height = Math.round(C.height * dpr);
+    const width = Math.round(W * dpr), height = Math.round(H * dpr);
     if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
@@ -1611,7 +1669,7 @@ function draw(alpha = 1) {
     }
     const view = interpolation.sample(state, alpha);
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, C.width, C.height);
+    ctx.fillRect(0, 0, W, H);
     ctx.save();
     effects.shake();
     drawGrid();
@@ -1629,11 +1687,11 @@ function draw(alpha = 1) {
         ctx.fillStyle = colors[t.id];
         ctx.font = '600 12px system-ui';
         ctx.textAlign = 'center';
-        caption(t.name.split(' ·')[0], Math.min(C.width - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
+        caption(t.name.split(' ·')[0], Math.min(W - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
         if (t.skill) {
             ctx.fillStyle = skillColors[t.skill];
             ctx.font = 'bold 11px system-ui';
-            caption(skillNames[t.skill], Math.min(C.width - 38, Math.max(38, t.x)), t.y > C.height - 42 ? t.y - 39 : t.y < 44 ? t.y + 47 : t.y + 31);
+            caption(skillNames[t.skill], Math.min(W - 38, Math.max(38, t.x)), t.y > H - 42 ? t.y - 39 : t.y < 44 ? t.y + 47 : t.y + 31);
         }
     }
     effects.draw();
@@ -1650,7 +1708,9 @@ function updateScores() {
     const seconds = state.maxTicks === 0 ? Math.floor(state.tick / C.hz) : Math.ceil((state.maxTicks - state.tick) / C.hz);
     $('clock').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     $('round').hidden = !inSeries();
-    $('round').textContent = `第 ${roundsPlayed + (state.done ? 0 : 1)} 局`;
+    const curRound = roundsPlayed + (state.done ? 0 : 1);
+    $('round').textContent = $('mode').value === 'arena66' ? `第 ${Math.min(66, curRound)}/66 局` : `第 ${curRound} 局`;
+    if ($('mapSize')) $('mapSize').textContent = `${state.cols ?? arenaWidth() / C.cell}×${state.rows ?? arenaHeight() / C.cell}`;
     $('scores').replaceChildren();
     for (let t of state.tanks) {
         let el = document.createElement('div');
@@ -1776,11 +1836,20 @@ $('reset').onclick = () => {
         freshSeed();
     resetSeries();
 };
+function batchRoundsCount() {
+    const raw = Math.round(Number($('batchRounds')?.value));
+    const n = Number.isFinite(raw) ? A.clamp(raw, 1, 1000) : 66;
+    if ($('batchRounds')) $('batchRounds').value = String(n);
+    return n;
+}
+function syncBatchLabel() {
+    if (!batchRunning) $('batch').textContent = `运行 ${batchRoundsCount()} 场 AI 擂台`;
+}
 $('count').onchange = () => {
     renderSlots();
-    $('batch').textContent = `运行 ${+$('count').value === 4 ? 8 : 6} 场 AI 对局`;
     resetSeries();
 };
+if ($('batchRounds')) $('batchRounds').onchange = syncBatchLabel;
 $('lockSeed').onchange = $('seed').oninput = cancelNextRound;
 $('seed').onchange = () => {
     $('lockSeed').checked = true;
@@ -1973,6 +2042,10 @@ $('replayfile').onchange = async (e) => {
     e.target.value = '';
 };
 $('batch').onclick = async () => {
+    if (batchRunning) {
+        batchStop = true;
+        return;
+    }
     cancelNextRound();
     let ks = selected();
     if (ks.includes('human')) {
@@ -1981,12 +2054,16 @@ $('batch').onclick = async () => {
     }
     pause();
     const seconds = +$('seconds').value;
-    const base = Number($('seed').value), limit = seconds ? seconds * C.hz : C.maxTicks, rounds = ks.length === 4 ? 8 : 6;
-    const note = seconds ? '' : `不限时配置下，批测每局限时 ${limit / C.hz} 秒。\n`;
-    $('batch').disabled = true;
-    let stats = ks.map((k, i) => ({ name: label(k), wins: 0, draws: 0, points: 0 }));
+    const base = Number($('seed').value), limit = seconds ? seconds * C.hz : C.maxTicks, rounds = batchRoundsCount();
+    const note = seconds ? '' : `不限时配置下，擂台每局限时 ${limit / C.hz} 秒。\n`;
+    batchRunning = true;
+    batchStop = false;
+    let stats = ks.map(k => ({ name: label(k), wins: 0, draws: 0 }));
+    let done = 0;
     try {
         for (let k = 0; k < rounds; k++) {
+            if (batchStop) break;
+            $('batch').textContent = `停止擂台 (${k + 1}/${rounds})`;
             let seed = (base + Math.floor(k / ks.length)) >>> 0, ids = ks.map((_, i) => (i + k) % ks.length), s = A.create({ seed, players: ids.map(i => label(ks[i])), maxTicks: limit }), b = ids.map((id, i) => makeBot(ks[id], (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
             let ac = [];
             while (!s.done) {
@@ -1994,22 +2071,28 @@ $('batch').onclick = async () => {
                     ac = b.map((x, i) => s.tanks[i].alive ? A.clean(x.step(A.observe(s, i))) : {});
                 A.step(s, ac);
             }
+            done = k + 1;
             if (s.winner === null)
                 stats.forEach(x => x.draws++);
             else
                 stats[ids[s.winner]].wins++;
-            $('batchout').textContent = note + `已完成 ${k + 1}/${rounds} 场\n` + stats.map(x => `${x.name}: ${x.wins} W / ${x.draws} D`).join('\n');
+            const board = [...stats].sort((a, b) => b.wins - a.wins);
+            $('batchout').textContent = note + `已完成 ${done}/${rounds} 场\n` + board.map(x => `${x.name}: ${x.wins} W / ${x.draws} D (${(x.wins * 100 / done).toFixed(1)}%)`).join('\n');
             await new Promise(r => setTimeout(r, 0));
         }
+        if (batchStop) $('batchout').textContent += '\n已手动停止。';
     }
     catch (e) {
         $('batchout').textContent = note + '测试失败: ' + e.message;
     }
     finally {
-        $('batch').disabled = false;
+        batchRunning = false;
+        batchStop = false;
+        syncBatchLabel();
     }
 };
 renderSlots();
+syncBatchLabel();
 freshSeed();
 resetSeries();
 requestAnimationFrame(loop);

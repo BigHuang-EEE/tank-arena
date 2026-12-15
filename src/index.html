@@ -27,10 +27,13 @@
   <section class="game">
     <div class="topbar">
       <span id="round">第 1 局</span>
+      <span id="mapSize" class="map-size"></span>
       <span id="status" role="status">准备开始</span>
       <span id="clock">00:00</span>
     </div>
-    <canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
+    <div class="stage">
+      <canvas id="arena" width="960" height="600" tabindex="0" aria-label="坦克大战竞技场"></canvas>
+    </div>
     <div class="controls">
       <button class="primary" id="start">开始比赛</button>
       <button id="pause">暂停</button>
@@ -78,13 +81,13 @@
         <div class="format">
           <label for="mode">赛制</label>
           <select id="mode">
-            <option value="endless" selected>无限连战</option><option value="first5">抢 5 胜</option><option value="single">单局</option>
+            <option value="endless" selected>无限连战</option><option value="arena66">66 局擂台</option><option value="first5">抢 5 胜</option><option value="single">单局</option>
           </select>
         </div>
         <div>
           <label for="count">参赛席位</label>
           <select id="count">
-            <option value="2">1v1</option><option value="3">三方混战</option><option value="4">四方混战</option>
+            <option value="2">1v1</option><option value="3">三方混战</option><option value="4" selected>四方混战</option>
           </select>
         </div>
         <div>
@@ -109,8 +112,12 @@
       <div id="log" class="log"></div>
     </section>
     <section>
-      <h2>批量测试</h2>
-      <button id="batch">运行 6 场 AI 对局</button>
+      <h2>AI 擂台</h2>
+      <div class="arena-row">
+        <label for="batchRounds">擂台场次</label>
+        <input id="batchRounds" type="number" min="1" max="1000" value="66">
+      </div>
+      <button id="batch">运行 66 场 AI 擂台</button>
       <div id="batchout" aria-live="polite"></div>
     </section>
   </aside>
@@ -121,15 +128,15 @@
   <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
   <p>选择两个玩家席位即可同屏对战。玩家 1 用 WASD 驾驶，空格或 Q 发射。玩家 2 用方向键驾驶，回车或斜杠键 / 发射。</p>
   <p>按 P 暂停或继续，R 立即开新局，M 开关音效。在输入框或下拉框中操作时快捷键暂停响应。</p>
-  <p>默认无限连战，局间停留约 1.5 秒，按席位累计胜场。抢 5 胜由先赢五局的席位夺冠，再点开始重开系列赛。单局打完即停。重置地图或更换阵容、赛制、时限会清零比分。</p>
-  <p>默认不限时，时钟显示已用时间。选择 60、90 或 120 秒后改为倒计时。不限时配置下，批量测试每局限时 90 秒。</p>
+  <p>每局由地图种子随机生成不同尺寸与复杂度的连通迷宫，涵盖小型紧凑巷战（5×4 起）到大型复杂迷宫（最大 12×8）。</p>
+  <p>默认四方混战、无限连战与不限时。也可切换 66 局擂台、抢 5 胜或单局，或在右侧「AI 擂台」运行多场（默认 66 场）纯 AI 换位评测。不限时配置下，AI 擂台每局限时 90 秒。</p>
   <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
   <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
   <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
   <p><b class="scatter">扇形霰弹</b>　一次扇形齐射五枚小弹，受墙阻挡的方向无法发射。</p>
   <p><b class="frag">爆裂弹</b>　发射 0.2 秒后再次发射即可引爆，长按会尽早引爆。两秒后自动引爆，八向破片可直接击中自己。</p>
-  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v5 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
+  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v6 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
   <p class="muted">内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
 </dialog>
 <input type="file" id="replayfile" accept=".json" hidden>
