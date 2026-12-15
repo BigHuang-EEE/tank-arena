@@ -8,7 +8,7 @@ function mount() {
     const html = build();
     const calls = [], handlers = {};
     const ctx = Object.fromEntries(['fillRect','strokeRect','arc','save','restore','translate','rotate',
-        'beginPath','stroke','fill','fillText','strokeText','setLineDash','moveTo','lineTo']
+        'beginPath','closePath','stroke','fill','fillText','strokeText','setLineDash','moveTo','lineTo']
         .map(name => [name,(...args) => calls.push([name,...args])]));
     const element = tag => ({
         tagName:tag.toUpperCase(), children:[], style:{setProperty(){}},
@@ -51,7 +51,7 @@ function startBots() {
 }
 
 function finishRound(run) {
-    run('for (let i=0; i<300 && !state.done; i++) tick(); updateScores()');
+    run('for (let i=0; i<1200 && !state.done; i++) tick(); updateScores()');
     assert(run('state.done'));
 }
 
@@ -102,12 +102,12 @@ test('guide uses dashed canvas path and final blast fades without advancing the 
     assert.equal(run('JSON.stringify(state)'),snapshot);
 });
 
-test('v4 CLI demo plays once, rejects old, truncated, extra and oversized replays', async () => {
+test('v5 CLI demo plays once, rejects old, truncated, extra and oversized replays', async () => {
     const {run,dom,load} = mount();
     const demo=JSON.parse(fs.readFileSync(require.resolve('../demo-replay.json'),'utf8'));
     assert.equal(demo.maxTicks, 2700);
-    await load({...demo,version:3});
-    assert.match(dom.status.textContent,/v4/);
+    await load({...demo,version:4});
+    assert.match(dom.status.textContent,/v5/);
     await load({...demo,frames:demo.frames.slice(0,-1)});
     assert.match(dom.status.textContent,/缺少/);
     await load({...demo,maxTicks:0,frames:[...demo.frames,demo.frames[0]]});
@@ -127,7 +127,7 @@ test('v4 CLI demo plays once, rejects old, truncated, extra and oversized replay
     run('loop(2000)');
     assert(!run('running'));
     assert.equal(run('state.winner'),1);
-    assert.equal(run('state.tick'),98);
+    assert.equal(run('state.tick'),94);
     assert.equal(dom.clock.textContent,'01:27');
     assert.equal(run('roundsPlayed'),0);
     dom.start.onclick();
@@ -171,9 +171,9 @@ test('export retains the completed untimed round while playing the next, and pla
     dom.save.onclick();
     const first = run('saved');
     const data = JSON.parse(first);
-    assert.equal(data.version, 4);
+    assert.equal(data.version, 5);
     assert.equal(data.maxTicks, 0);
-    assert.equal(data.frames.length, 33);
+    assert.equal(data.frames.length, 32);
     run('loop(1600);loop(1700);saved=null');
     dom.save.onclick();
     assert.equal(run('saved'), first);
@@ -181,7 +181,7 @@ test('export retains the completed untimed round while playing the next, and pla
     await load(data);
     finishRound(run);
     run('loop(4000)');
-    assert(run('!running && state.done && state.tick === 98 && state.winner === 1'));
+    assert(run('!running && state.done && state.tick === 94 && state.winner === 1'));
     assert.equal(run('wins.join()'), '0,2');
     assert.equal(dom.clock.textContent, '00:03');
 });
@@ -273,7 +273,226 @@ test('four-way browser batch rotates every controller across all seats twice',as
         for (const j of [0,4]) {
             const group=seats.slice(j,j+4);
             assert.equal(new Set(group.map(x=>x[1])).size,1);
-            assert.deepEqual(group.map(x=>x[0]).sort(),['orbit','rookie','rookie','scout']);
+            assert.deepEqual(group.map(x=>x[0]).sort(),['orbit','rookie','scout','viper']);
         }
     }
+});
+
+function press(handlers, key, repeat = false) {
+    let handled = false;
+    handlers.keydown({ key, repeat, preventDefault() { handled = true; } });
+    return handled;
+}
+
+test('two humans split seats, motion, fire taps and alternate keys without mouse cross-talk', () => {
+    const { dom, run, handlers } = mount();
+    dom.count.value = '3';
+    dom.count.onchange();
+    const [, middle, last] = dom.slots.children.map(row => row.children[1]);
+    last.value = 'human';
+    last.onchange();
+    dom.start.onclick();
+    assert.equal(run('state.tanks.map(t=>t.name).join()'), '玩家 1,Scout,玩家 2');
+    assert(dom.soloKeys.hidden && !dom.duoKeys.hidden);
+    for (const key of ['W', 'd', 'ArrowDown', 'ArrowLeft', 'Enter']) assert(press(handlers, key));
+    handlers.keyup({ key: 'Enter' });
+    dom.arena.onpointerdown({ button: 0 });
+    run('tick()');
+    assert.deepEqual(JSON.parse(run('JSON.stringify([actions[0],actions[2]])')), [
+        { throttle: 1, turn: 1, fire: false },
+        { throttle: -1, turn: -1, fire: true }
+    ]);
+    handlers.blur();
+    for (const [keys, expected] of [[['q'], [true, false]], [['/'], [false, true]], [[' ', 'Enter'], [true, true]], [[], [false, false]]]) {
+        for (const key of keys) {
+            assert(press(handlers, key));
+            handlers.keyup({ key });
+        }
+        run('tick();tick();tick()');
+        assert.deepEqual(JSON.parse(run('JSON.stringify([actions[0].fire,actions[2].fire])')), expected);
+    }
+    middle.value = 'human';
+    middle.onchange();
+    assert.match(dom.status.textContent, /最多.*2/);
+    assert(dom.step.disabled && !run('running'));
+    last.value = middle.value = 'scout';
+    middle.onchange();
+    assert(!dom.soloKeys.hidden && dom.duoKeys.hidden);
+    dom.start.onclick();
+    for (const key of ['ArrowUp', 'ArrowRight', ' ']) assert(press(handlers, key));
+    run('tick()');
+    assert(run('actions[0].turn===1 && actions[0].throttle===1 && actions[0].fire'));
+});
+
+test('P/R/M shortcuts respect focused controls, key repeats and missing Web Audio', () => {
+    const { dom, run, handlers } = mount();
+    dom.start.onclick();
+    run('tick()');
+    const seed = run('state.seed');
+    handlers.pointerdown();
+    for (const field of [dom.mode, dom.seed, dom.seek]) {
+        field.focus();
+        for (const key of ['p', 'R', 'm', ' ']) assert(!press(handlers, key));
+    }
+    assert(run('running && state.tick===1'));
+    dom.arena.focus();
+    assert(press(handlers, 'P'));
+    assert(!run('running'));
+    press(handlers, 'P', true);
+    assert(!run('running'));
+    press(handlers, 'p');
+    assert(run('running'));
+    press(handlers, 'm');
+    assert.equal(dom.soundLabel.textContent, '音效关');
+    dom.mute.onclick();
+    assert.equal(dom.soundLabel.textContent, '音效开');
+    press(handlers, 'r');
+    assert(run('running && state.tick===0'));
+    assert.notEqual(run('state.seed'), seed);
+});
+
+test('first to five counts wins, stops on the title card and resets on the next start', () => {
+    const { dom, run, calls } = startBots();
+    dom.mode.value = 'first5';
+    dom.mode.onchange();
+    dom.start.onclick();
+    run('state.maxTicks=1;tick();loop(1500)');
+    assert.equal(run('wins.join()'), '0,0');
+    for (let i = 1; i <= 5; i++) {
+        finishRound(run);
+        assert.equal(run('wins[1]'), i);
+        assert.equal(run('nextRoundAt===null'), i === 5);
+        run('loop(last+1500)');
+    }
+    assert(run('state.done && !running && roundsPlayed===6'));
+    assert.match(dom.winner.textContent, /Orbit.*总冠军/);
+    run('draw()');
+    assert(calls.some(c => c[0] === 'fillText' && /总冠军/.test(c[1])));
+    dom.pause.onclick();
+    assert(!run('running'));
+    dom.start.onclick();
+    assert(run('running && roundsPlayed===0 && wins.every(n=>!n)'));
+    assert.equal(dom.round.textContent, '第 1 局');
+});
+
+test('replay seeking is silent, reversible and handles a partial final decision', async () => {
+    const { dom, run, load, calls } = startBots();
+    assert(dom.replayProgress.hidden);
+    finishRound(run);
+    await load(require('../demo-replay.json'));
+    assert(!dom.replayProgress.hidden);
+    assert.equal(+dom.seek.max, 32);
+    run('var played=0; sound.play=()=>played++');
+    for (const target of [16, 32, 0, 16]) {
+        calls.length = 0;
+        dom.seek.value = String(target);
+        dom.seek.oninput();
+        assert(calls.length > 0);
+        assert.equal(run('state.tick'), Math.min(94, target * 3));
+        assert(run('!running && !nextRoundAt && !played && !controllers.length'));
+        assert.equal(run('wins.join()'), '0,1');
+        assert.equal(!!dom.winner.textContent, target === 32);
+    }
+    assert.match(dom.replayTime.textContent, /00:01\.6.*00:03\.1/);
+    dom.pause.onclick();
+    finishRound(run);
+    assert(run('state.tick===94 && state.winner===1'));
+    dom.reset.onclick();
+    assert(dom.replayProgress.hidden);
+});
+
+test('seeking across checkpoints matches sequential playback even after revisiting a frame', async () => {
+    const { dom, run, load } = mount();
+    const r = { version: 5, seed: 928, players: ['A', 'B'], maxTicks: 1001, frames: Array(334).fill([{}, {}]) };
+    await load(r);
+    for (const frame of [209, 12, 334, 301, 100, 0, 209, 100]) {
+        dom.seek.value = String(frame);
+        dom.seek.oninput();
+        assert.equal(run('state.tick'), Math.min(frame * 3, 1001));
+        assert(run(`(()=>{
+            const s=A.create(replay);
+            while (s.tick<state.tick) A.step(s, []);
+            return JSON.stringify(s)===JSON.stringify(state);
+        })()`));
+    }
+    // Verify all 5 held-weapon silhouettes render cleanly without errors
+    run(`for (const skill of ['laser','chain','homing','scatter','frag']) {
+        state.tanks[0].alive = true;
+        state.tanks[0].skill = skill;
+        draw();
+    }`);
+});
+
+test('HiDPI scales only the backing store and the frame loop interpolates between physical ticks', () => {
+    const { dom, run, calls, handlers } = mount();
+    dom.start.onclick();
+    run(`window.devicePixelRatio=3;
+        var transforms=[];
+        ctx.setTransform=(...args)=>transforms.push(args);
+        Object.assign(state.tanks[0],{x:100,y:100,angle:0});
+        state.walls=state.walls.slice(-4);`);
+    handlers.resize();
+    assert.equal(dom.arena.width, 1920);
+    assert.equal(dom.arena.height, 1200);
+    assert.equal(run('transforms[0].join()'), '2,0,0,2,0,0');
+    press(handlers, 'w');
+    run('loop(10)');
+    calls.length = 0;
+    run('loop(60)');
+    assert.equal(run('state.tanks[0].x'), 104.5);
+    assert(calls.some(c => c[0] === 'translate' && c[1] === 102.25 && c[2] === 100));
+    calls.length = 0;
+    dom.pause.onclick();
+    assert(calls.some(c => c[0] === 'translate' && c[1] === 104.5 && c[2] === 100));
+    assert.equal(run('transforms.length'), 1);
+});
+
+test('60 and 120 Hz frame schedules preserve the same seeded decisions and simulation', () => {
+    const results = [60, 120].map(rate => {
+        const { run, handlers } = mount();
+        run("$('lockSeed').checked=true;start();loop(10)");
+        press(handlers, 'w');
+        press(handlers, 'd');
+        run(`for (let i=1; i<=${rate}; i++) loop(10+i*1000/${rate});loop(1011)`);
+        assert.equal(run('state.tick'), 30);
+        return run('JSON.stringify({state,frames})');
+    });
+    assert.equal(results[0], results[1]);
+});
+
+test('reduced motion keeps the final scorch but omits shake and muzzle particles', () => {
+    const { run, calls } = mount();
+    run(`window.matchMedia=()=>({matches:true});
+        const quiet=createEffects(ctx,A,colors,skillColors);
+        state.events=[{type:'fire',x:100,y:120,angle:0,owner:0,weapon:'shell'}];
+        quiet.capture(state)`);
+    calls.length = 0;
+    run('quiet.draw()');
+    assert.equal(calls.length, 0);
+    run(`state.tanks[1].alive=false;
+        state.events=[{type:'eliminated',x:200,y:120,target:1}];
+        quiet.capture(state);quiet.shake();quiet.advance(240);quiet.draw()`);
+    assert.equal(calls.length, 0);
+    run('quiet.ground(state)');
+    assert(calls.some(c => c[0] === 'arc'));
+    calls.length = 0;
+    run('quiet.clear();quiet.ground(A.create())');
+    assert(!calls.some(c => c[0] === 'arc'));
+});
+
+test('all four builtin bots including viper are bundled, selectable and shadow-protected', async () => {
+    const { dom, run } = mount();
+    assert.deepEqual(JSON.parse(run('JSON.stringify([...bots.keys()])')), ['scout', 'orbit', 'rookie', 'viper']);
+    const seats = dom.slots.children.map(row => row.children[1]);
+    seats[0].value = 'viper';
+    seats[1].value = 'rookie';
+    seats[0].onchange();
+    dom.lockSeed.checked = true;
+    dom.start.onclick();
+    finishRound(run);
+    assert.equal(run('faults.reduce((a,b)=>a+b,0)'), 0);
+    assert.equal(run('state.tanks[0].name'), 'Viper');
+    await dom.botfile.onchange({ target: { files: [{ name: 'viper.js', size: 80, text: async () => 'function createBot(){return{step(){return{}}}}' }] } });
+    assert(run('bots.has("viper-custom")'));
+    assert.equal(dom.status.textContent, '已导入 viper-custom');
 });

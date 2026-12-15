@@ -1,13 +1,90 @@
-function createBot({seed,playerId}) {
-  const style=2, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-  let last=null,stuck=0,goal=null,route=[];
-  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-  function clear(o,a,b,pad=17){return !o.walls.some(w=>{let lo=0,hi=1;for(let [v,d,min,max] of [[a.x,b.x-a.x,w.x-pad,w.x+w.w+pad],[a.y,b.y-a.y,w.y-pad,w.y+w.h+pad]]){if(Math.abs(d)<1e-9){if(v<min||v>max)return false}else{let x=(min-v)/d,y=(max-v)/d;if(x>y)[x,y]=[y,x];lo=Math.max(lo,x);hi=Math.min(hi,y);if(lo>hi)return false}}return true})}
-  function path(o,s,g){let cells=[],n=o.arena.width/120;for(let y=60;y<o.arena.height;y+=120)for(let x=60;x<o.arena.width;x+=120)cells.push({x,y});let idx=p=>Math.min(cells.length-1,Math.max(0,Math.floor(p.y/120)*n+Math.floor(p.x/120))),a=idx(s),b=idx(g),q=[a],prev=new Map([[a,-1]]);while(q.length){let i=q.shift();if(i===b)break;for(let j of [i-1,i+1,i-n,i+n])if(cells[j]&&!prev.has(j)&&dist(cells[i],cells[j])===120&&clear(o,cells[i],cells[j])){prev.set(j,i);q.push(j)}}let out=[];if(prev.has(b)){for(let i=b;i!==-1;i=prev.get(i))out.unshift(cells[i]);if(out.length>1&&clear(o,s,out[1]))out.shift();else if(out.length&&dist(s,out[0])<25)out.shift()}return out}
-  return {step(o){let s=o.self,es=o.enemies.filter(x=>x.alive).sort((a,b)=>dist(s,a)-dist(s,b));if(!es.length)return {};let e=es[0],aim=wrap(Math.atan2(e.y-s.y,e.x-s.x)-s.angle),los=clear(o,s,e,4),pickup=!s.skill&&o.pickups.slice().sort((a,b)=>dist(s,a)-dist(s,b))[0];
-    if(last&&dist(last,s)<1)stuck++;else stuck=0;last={x:s.x,y:s.y};let g=style!==2&&pickup&&(!los||style===0)?pickup:e;
-    if(los&&Math.abs(aim)<0.18)return {turn:aim*4,throttle:style===1?-0.65:0,fire:true};
-    if(los&&dist(s,e)<230)return {turn:aim*4,throttle:0,fire:Math.abs(aim)<.22};
-    if(!goal||dist(goal,g)>70||!route.length||o.tick%120===0){goal={x:g.x,y:g.y};route=path(o,s,g)}while(route.length&&(dist(s,route[0])<20||route.length>1&&clear(o,s,route[1])))route.shift();let p=clear(o,s,g)?g:route[0]||g,err=wrap(Math.atan2(p.y-s.y,p.x-s.x)-s.angle);if(stuck>25&&Math.abs(err)<.3){route=path(o,s,g);return {turn:style===1?-1:1,throttle:-.7,fire:false}}return {turn:err*4,throttle:Math.abs(err)>.5?0:1,fire:los&&Math.abs(aim)<.18||style===2&&o.tick%60===0};
-  }};
+function createBot() {
+    const { abs, atan2, cos, sin, hypot, min, max, floor, PI } = Math;
+    const distance = (a, b) => hypot(a.x - b.x, a.y - b.y);
+    const bearing = (a, b) => atan2(b.y - a.y, b.x - a.x);
+    const wrap = a => atan2(sin(a), cos(a));
+    const clamp = a => max(-1, min(1, a));
+    let c, walls, cells, self, enemies;
+
+    // Ray against the expanded wall rectangles. A corner can flip both axes.
+    function ray(x, y, dx, dy, pad, range) {
+        let length = range, flipX = false, flipY = false;
+        const ix = 1 / (dx || 1e-15), iy = 1 / (dy || 1e-15);
+        for (const w of walls) {
+            const x0 = (w.x - pad - x) * ix, x1 = (w.x + w.w + pad - x) * ix;
+            const nearX = min(x0, x1);
+            if (nearX > length || max(x0, x1) < 0) continue;
+            const y0 = (w.y - pad - y) * iy, y1 = (w.y + w.h + pad - y) * iy;
+            const nearY = min(y0, y1), t = max(nearX, nearY);
+            if (t < 0 || t > length || t > min(max(x0, x1), max(y0, y1))) continue;
+            flipX = nearX >= t - 1e-7 || (t === length && flipX);
+            flipY = nearY >= t - 1e-7 || (t === length && flipY);
+            length = t;
+        }
+        return { length, flipX, flipY };
+    }
+
+    function clear(a, b, pad) {
+        return ray(a.x, a.y, b.x - a.x, b.y - a.y, pad, 1).length === 1;
+    }
+
+    function cell(p) {
+        return cells[floor(p.y / c.cell) * (c.width / c.cell) + floor(p.x / c.cell)];
+    }
+
+    function observe(o) {
+        self = o.self;
+        enemies = o.enemies.filter(e => e.alive).sort((a, b) => distance(self, a) - distance(self, b));
+        if (cells) return;
+        c = o.constants;
+        walls = o.walls;
+        cells = [];
+        for (let y = c.cell / 2; y < c.height; y += c.cell)
+            for (let x = c.cell / 2; x < c.width; x += c.cell)
+                cells.push({ x, y, neighbors: [] });
+        for (const p of cells)
+            for (const q of cells)
+                if (abs(p.x - q.x) + abs(p.y - q.y) === c.cell && clear(p, q, c.radius))
+                    p.neighbors.push(q);
+    }
+
+    // Breadth-first from the current cell, then skip directly to visible waypoints.
+    function routes() {
+        const start = cell(self), queue = [start];
+        for (const p of cells) p.steps = Infinity;
+        start.steps = 0;
+        for (const p of queue) {
+            for (const q of p.neighbors) {
+                if (q.steps !== Infinity) continue;
+                q.steps = p.steps + 1;
+                q.prev = p;
+                queue.push(q);
+            }
+        }
+    }
+
+    function waypoint(goal) {
+        if (clear(self, goal, c.radius + 2)) return goal;
+        let p = cell(goal);
+        while (p.steps && p.prev && !clear(self, p, c.radius + 2)) p = p.prev;
+        return p;
+    }
+
+    let nextShot = 0;
+    return { step(o) {
+        observe(o);
+        const target = enemies[0];
+        if (!target) return {};
+        routes();
+        const visible = clear(self, target, c.bulletRadius);
+        const aim = bearing(self, visible ? target : waypoint(target));
+        const error = wrap(aim - self.angle);
+        const turn = clamp(error * 3) * .72;
+        const heading = self.angle + turn * c.turn / c.hz;
+        const room = ray(self.x, self.y, cos(heading), sin(heading), c.bulletRadius, 55);
+        const fire = visible && abs(error) < .13 && room.length >= 55 && o.tick >= nextShot;
+        if (fire) nextShot = o.tick + c.hz;
+        const approach = !visible || distance(self, target) > 220;
+        return { turn, throttle: approach && abs(error) < .55 ? .66 : 0, fire };
+    } };
 }

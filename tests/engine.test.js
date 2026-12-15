@@ -37,9 +37,9 @@ test('100 seeded maps connected, valid distinct randomized spawns', () => {
     assert.equal(maps.size, 100);
     assert.equal(spawns.size, 100);
 });
-test('SDK v4 removes independent turret and copies observations', () => {
+test('SDK v5 removes independent turret and copies observations', () => {
     let s = A.create(), o = A.observe(s, 0);
-    assert.equal(o.version, 4);
+    assert.equal(o.version, 5);
     assert.equal(o.timeLeft, 90);
     assert.equal(o.self.turret, undefined);
     o.self.hp = 0;
@@ -296,10 +296,10 @@ test('tanks cannot cross walls or each other, equal-distance pickup stays neutra
         A.step(s, [{ throttle: -1 }]);
     assert(s.tanks[0].x >= 9 + C.radius);
 });
-test('v4 headless replay is deterministic beyond the first two pickup windows', () => {
+test('v5 headless replay is deterministic beyond the first two pickup windows', () => {
     const files = Array(4).fill(path.join(__dirname, '../bots/template.js'));
     const a = match(files, { seed: 928, maxTicks: 1210, record: true });
-    assert.equal(a.replay.version, 4);
+    assert.equal(a.replay.version, 5);
     assert.equal(a.replay.frames.length, 404);
     const s = A.create(a.replay), other = A.create(a.replay);
     while (!s.done) {
@@ -312,4 +312,124 @@ test('v4 headless replay is deterministic beyond the first two pickup windows', 
     assert.equal(s.pickups.length, 2);
     assert.equal(s.winner, a.winner);
     assert(a.players.every(p => !p.faults));
+});
+
+test('scatter checks each muzzle independently and consumes a single slot per volley', () => {
+    for (const [wall, count] of [[null, 5], [{ x: 120, y: 100, w: 9, h: 40 }, 1], [{ x: 120, y: 60, w: 9, h: 80 }, 0]]) {
+        const s = open();
+        if (wall) s.walls.push(wall);
+        s.tanks[0].skill = 'scatter';
+        A.step(s, [{ fire: true }]);
+        const t = s.tanks[0];
+        assert.equal(t.skill, count ? null : 'scatter');
+        assert.equal(t.cooldown, count ? C.cooldown : 0);
+        assert.equal(t.shots, count ? 1 : 0);
+        assert.equal(s.events.filter(e => e.type === 'fire' && e.weapon === 'scatter').length, t.shots);
+        assert.equal(s.bullets.length, count);
+        s.bullets.forEach((b, i) => {
+            assert.equal(b.type, 'scatter');
+            assert.equal(b.ttl, 104);
+            assert(Math.abs(Math.hypot(b.vx, b.vy) - 310) < 1e-8);
+            assert(Math.abs(Math.atan2(b.vy, b.vx) - (i - 2) * .14) < 1e-8);
+        });
+    }
+});
+
+test('armed frag preempts fire during and after cooldown, including held fire', () => {
+    for (const age of [6, 12]) {
+        const s = open();
+        s.tanks[0].skill = 'frag';
+        for (let i = 0; i < age; i++) A.step(s, [{ fire: !i || i < 6 }]);
+        assert.equal(s.bullets.length, 1);
+        const bomb = s.bullets[0];
+        assert.equal(bomb.type, 'frag');
+        assert.equal(bomb.vx, 155);
+        assert.equal(bomb.ttl, 60 - age);
+        s.tanks[0].skill = 'scatter';
+        A.step(s, [{ fire: true }]);
+        assert.deepEqual(s.events, [{ type: 'frag', x: bomb.x, y: bomb.y, owner: 0 }]);
+        assert.equal(s.tanks[0].cooldown, 9);
+        assert.equal(s.tanks[0].skill, 'scatter');
+        assert.equal(s.tanks[0].shots, 1);
+        assert.equal(s.bullets.length, 8);
+        for (let i = 0; i < 10 && !s.done; i++) A.step(s);
+        assert.equal(s.winner, 1);
+        assert.equal(s.tanks[0].kills, 0);
+    }
+});
+
+test('frag expires at tick 60, emits a velocity-aligned burst and preserves observation isolation', () => {
+    const s = open();
+    Object.assign(s.tanks[0], { skill: 'frag', angle: .37 });
+    A.step(s, [{ fire: true }]);
+    assert.equal(s.events[0].weapon, 'frag');
+    for (let i = 1; i < 59; i++) A.step(s);
+    assert.equal(s.bullets[0].ttl, 1);
+    A.step(s);
+    assert.equal(s.events[0].type, 'frag');
+    assert.equal(s.bullets.length, 8);
+    const obs = A.observe(s, 0);
+    assert(!('events' in obs));
+    obs.bullets[0].ttl = 0;
+    obs.constants.fragSpeed = 0;
+    assert.equal(C.fragSpeed, 155);
+    s.bullets.forEach((b, i) => {
+        assert.equal(b.type, 'shrapnel');
+        assert.equal(b.ttl, 75);
+        assert(Math.abs(b.vx - 300 * Math.cos(.37 + i * Math.PI / 4)) < 1e-8);
+        assert(Math.abs(b.vy - 300 * Math.sin(.37 + i * Math.PI / 4)) < 1e-8);
+    });
+});
+
+test('wall contact safely offsets shrapnel and emits bounce only for actual reflections', () => {
+    const s = open();
+    s.walls.push({ x: 300, y: 40, w: 9, h: 130 });
+    s.bullets.push({ x: 300, y: 100, vx: 155, vy: 0, age: 59, ttl: 1, type: 'frag', owner: 0, bounces: 0 });
+    A.step(s);
+    assert(s.bullets.every(b => b.x < 297));
+    A.step(s);
+    assert(s.bullets.every(b => b.x < 297));
+    assert.equal(s.events.filter(e => e.type === 'bounce' && e.bulletType === 'shrapnel').length, 3);
+    for (const type of ['frag', 'scatter', 'shrapnel']) {
+        const b = { x: 293, y: 100, vx: C[type + 'Speed'], vy: 0, age: 1, ttl: 20, type, owner: 0, bounces: C[type + 'Bounces'] - 1 };
+        s.bullets = [b, { ...b, bounces: b.bounces + 1 }];
+        A.step(s);
+        assert.equal(s.bullets.length, 1);
+        assert.equal(b.bounces, C[type + 'Bounces']);
+        assert.deepEqual(s.events, [{ type: 'bounce', x: 300 - C[type + 'Radius'], y: 100, bulletType: type }]);
+    }
+});
+
+test('a burst at a border join stays in the arena, and the other seat cannot trigger it', () => {
+    const s = open();
+    s.bullets = [{ x: 40, y: 100, vx: 155, vy: 0, age: 10, ttl: 50, owner: 0, bounces: 0, type: 'frag' }];
+    A.step(s, [{}, { fire: true }]);
+    assert.equal(s.bullets[0].type, 'frag');
+    assert.equal(s.bullets[1].type, 'shell');
+    Object.assign(s.bullets[0], { x: 1, y: 1 });
+    A.step(s, [{ fire: true }]);
+    const fragments = s.bullets.filter(b => b.type === 'shrapnel');
+    assert.equal(fragments.length, 8);
+    assert(fragments.every(b => b.x > 12 && b.y > 12));
+    A.step(s);
+    assert(fragments.every(b => b.x > 12 && b.y > 12));
+});
+
+test('scatter volleys and direct frag impacts resolve simultaneous eliminations together', () => {
+    const s = open();
+    s.tanks[0].skill = 'scatter';
+    Object.assign(s.tanks[1], { x: 141, y: 100, angle: Math.PI, skill: 'frag' });
+    A.step(s, [{ fire: true }, { fire: true }]);
+    assert(s.done && s.winner === null);
+    assert(s.tanks.every(t => !t.alive && t.kills === 1));
+    assert.equal(s.events.filter(e => e.type === 'fire').length, 2);
+    assert.equal(s.events.filter(e => e.type === 'eliminated').length, 2);
+});
+
+test('all four builtin bots including viper run deterministically with zero faults', () => {
+    const roster = ['rookie', 'scout', 'orbit', 'viper'].map(n => path.join(__dirname, '../bots', n + '.js'));
+    const a = match(roster, { seed: 42, maxTicks: 1800, record: true });
+    const b = match(roster, { seed: 42, maxTicks: 1800, record: true });
+    assert.deepEqual(a, b);
+    assert(a.players.every(p => p.faults === 0));
 });

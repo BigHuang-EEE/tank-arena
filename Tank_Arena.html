@@ -51,7 +51,10 @@ select {
   padding-right:30px;
   background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1.5 5 5 5-5' fill='none' stroke='%23454340' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center;
 }
-#rules{height:32px}
+#rules,#mute{height:32px}
+#mute{margin-left:auto}
+#mute[aria-pressed=false] .cross,#mute[aria-pressed=true] .waves{display:none}
+[hidden]{display:none!important}
 
 .topbar,.config h2{min-height:48px}
 #round{font-weight:650;white-space:nowrap}
@@ -60,9 +63,12 @@ select {
 canvas{display:block;width:100%;height:auto;background:#fff;border:1px solid #181818;border-radius:3px;touch-action:none}
 .controls{margin-top:12px;flex-wrap:wrap}
 #save{margin-left:auto}
+#replayProgress{display:flex;gap:12px;align-items:center;margin-top:10px}
+#seek{flex:1;height:24px;accent-color:var(--ink);margin:0;padding:0;cursor:pointer}
+#replayTime{font:12px var(--mono)}
 .keys{flex-wrap:wrap;gap:8px 20px;margin-top:14px;color:var(--muted);font-size:12px}
 kbd{display:inline-block;min-width:21px;padding:3px 5px;border:1px solid var(--border);border-radius:3px;background:#fff;color:var(--ink);font:600 11px var(--mono);text-align:center}
-#winner{color:#125743;font-weight:700;margin:12px 0 0;overflow-wrap:anywhere}
+#winner{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
 
 .right{min-width:0;padding-left:var(--gap);border-left:1px solid var(--line)}
 .right section+section{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
@@ -99,6 +105,8 @@ dialog p{margin:12px 0 0}
 dialog .laser{color:#b32640}
 dialog .chain{color:#762ca4}
 dialog .homing{color:#964808}
+dialog .scatter{color:#18639a}
+dialog .frag{color:#bb431d}
 dialog .muted{border-top:1px solid var(--line);padding-top:12px}
 
 @media(max-width:1080px){
@@ -119,6 +127,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
   header{height:50px}
   h1{font-size:20px}
   h1 svg{width:29px}
+  #mute,#rules{padding-inline:7px}
   .topbar{min-height:40px}
   #clock{font-size:20px}
   .controls{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));margin-top:10px}
@@ -141,6 +150,10 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
     </svg>
     Tank Arena
   </h1>
+  <button id="mute" aria-pressed="false" aria-label="静音" title="切换音效 (M)">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7h4l5-4v14l-5-4H2z"/><path class="waves" d="M14 7q3 3 0 6m2-9q5 6 0 12"/><path class="cross" d="m14 8 4 4m0-4-4 4"/></svg>
+    <span id="soundLabel">音效开</span>
+  </button>
   <button id="rules">玩法说明</button>
 </header>
 
@@ -169,11 +182,26 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         载入回放
       </button>
     </div>
-    <p id="winner"></p>
-    <div class="keys">
-      <span><kbd>W</kbd> <kbd>S</kbd> 前进 / 倒车</span>
-      <span><kbd>A</kbd> <kbd>D</kbd> 转向</span>
-      <span><kbd>Space</kbd> 或左键 发射 / 使用技能</span>
+    <div id="replayProgress" hidden>
+      <label for="seek">回放</label>
+      <input id="seek" type="range" min="0" step="1" value="0" aria-label="跳转到回放决策帧">
+      <output id="replayTime" for="seek"></output>
+    </div>
+    <p id="winner" role="status"></p>
+    <div class="keys" id="soloKeys">
+      <span><kbd>W A S D</kbd> 或 <kbd>↑ ← ↓ →</kbd> 驾驶</span>
+      <span><kbd>Space</kbd> 或左键 发射</span>
+      <span><kbd>P</kbd> 暂停　<kbd>R</kbd> 新局　<kbd>M</kbd> 音效</span>
+    </div>
+    <div class="keys" id="duoKeys" hidden>
+      <span>玩家 1　<kbd>W A S D</kbd> 驾驶　<kbd>Space</kbd> / <kbd>Q</kbd> 发射</span>
+      <span>玩家 2　<kbd>↑ ← ↓ →</kbd> 驾驶　<kbd>Enter</kbd> / <kbd>/</kbd> 发射</span>
+      <span><kbd>P</kbd> 暂停　<kbd>R</kbd> 新局　<kbd>M</kbd> 音效</span>
+    </div>
+    <div class="keys" id="watchKeys" hidden>
+      <span><kbd>P</kbd> 暂停 / 继续</span>
+      <span><kbd>R</kbd> 开始新局</span>
+      <span><kbd>M</kbd> 音效</span>
     </div>
   </section>
 
@@ -184,7 +212,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         <div class="format">
           <label for="mode">赛制</label>
           <select id="mode">
-            <option value="endless" selected>无限连战</option><option value="single">单局</option>
+            <option value="endless" selected>无限连战</option><option value="first5">抢 5 胜</option><option value="single">单局</option>
           </select>
         </div>
         <div>
@@ -225,14 +253,18 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
 <dialog id="guide" aria-labelledby="guide-title">
   <form method="dialog"><h2 id="guide-title">玩法说明</h2><button>关闭</button></form>
   <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
-  <p>默认无限连战，每局结束约 1.5 秒后开始下一局，按席位累计胜场。局间可暂停。重置地图或更换阵容、赛制、时限会清零比分。选择单局则打完即停。</p>
+  <p>选择两个玩家席位即可同屏对战。玩家 1 用 WASD 驾驶，空格或 Q 发射。玩家 2 用方向键驾驶，回车或斜杠键 / 发射。</p>
+  <p>按 P 暂停或继续，R 立即开新局，M 开关音效。在输入框或下拉框中操作时快捷键暂停响应。</p>
+  <p>默认无限连战，局间停留约 1.5 秒，按席位累计胜场。抢 5 胜由先赢五局的席位夺冠，再点开始重开系列赛。单局打完即停。重置地图或更换阵容、赛制、时限会清零比分。</p>
   <p>默认不限时，时钟显示已用时间。选择 60、90 或 120 秒后改为倒计时。不限时配置下，批量测试每局限时 90 秒。</p>
   <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
   <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
   <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
-  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v4 回放，播放结束后自动停止。</p>
-  <p class="muted">本地最多一位人类玩家。内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
+  <p><b class="scatter">扇形霰弹</b>　一次扇形齐射五枚小弹，受墙阻挡的方向无法发射。</p>
+  <p><b class="frag">爆裂弹</b>　发射 0.2 秒后再次发射即可引爆，长按会尽早引爆。两秒后自动引爆，八向破片可直接击中自己。</p>
+  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v5 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
+  <p class="muted">内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
 </dialog>
 <input type="file" id="replayfile" accept=".json" hidden>
 <script>(function (root, factory) {
@@ -242,7 +274,7 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         root.Arena = factory();
 })(globalThis, function () {
     'use strict';
-    const VERSION = 4;
+    const VERSION = 5;
     const C = Object.freeze({
         width: 960,
         height: 600,
@@ -271,9 +303,32 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         chainBounces: 2,
         chainInterval: 6,
         homingSpeed: 205,
-        homingTurn: 2.1
+        homingTurn: 2.1,
+        scatterSpeed: 310,
+        scatterRadius: 3,
+        scatterTTL: 105,
+        scatterBounces: 6,
+        scatterCount: 5,
+        scatterSpread: .14,
+        fragSpeed: 155,
+        fragRadius: 6,
+        fragTTL: 60,
+        fragBounces: 10,
+        fragArmTicks: 6,
+        shrapnelSpeed: 300,
+        shrapnelRadius: 3,
+        shrapnelTTL: 75,
+        shrapnelBounces: 5,
+        shrapnelCount: 8
     });
-    const SKILLS = ['laser', 'chain', 'homing'];
+    const SKILLS = ['laser', 'chain', 'homing', 'scatter', 'frag'];
+    const projectiles = {
+        shell: { speed: C.bulletSpeed, radius: C.bulletRadius, ttl: C.bulletTTL, bounces: C.maxBounces },
+        homing: { speed: C.homingSpeed, radius: C.bulletRadius, ttl: C.bulletTTL, bounces: C.maxBounces },
+        scatter: { speed: C.scatterSpeed, radius: C.scatterRadius, ttl: C.scatterTTL, bounces: C.scatterBounces },
+        frag: { speed: C.fragSpeed, radius: C.fragRadius, ttl: C.fragTTL, bounces: C.fragBounces },
+        shrapnel: { speed: C.shrapnelSpeed, radius: C.shrapnelRadius, ttl: C.shrapnelTTL, bounces: C.shrapnelBounces }
+    };
     const TAU = 2 * Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), angle = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     function rng(seed) {
         let s = seed >>> 0;
@@ -474,15 +529,15 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
             constants: { ...C }
         };
     }
-    function muzzle(s, t, pad) {
-        let x = t.x + Math.cos(t.angle) * (C.radius + 7), y = t.y + Math.sin(t.angle) * (C.radius + 7);
+    function muzzle(s, t, pad, heading = t.angle) {
+        let x = t.x + Math.cos(heading) * (C.radius + 7), y = t.y + Math.sin(heading) * (C.radius + 7);
         return clear(x, y, pad, s.walls) && !s.walls.some(w => segmentRect(t.x, t.y, x, y, w, pad) !== null) ? { x, y } : null;
     }
     function trace(s, b, dx, dy, pad, maxBounce, hit, segments) {
         for (let n = 0; n < 20; n++) {
             let w = wallHit(s, b.x, b.y, dx, dy, pad), limit = w ? w.t : 1.000001, target = null;
             for (let t of s.tanks) {
-                if (!t.alive || (t.id === b.owner && !b.bounces))
+                if (!t.alive || (t.id === b.owner && !b.bounces && b.type !== 'shrapnel'))
                     continue;
                 let h = segmentCircle(b.x, b.y, b.x + dx, b.y + dy, t, C.radius + pad);
                 if (h !== null && h < limit) {
@@ -504,6 +559,8 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
             if (b.bounces >= maxBounce)
                 return false;
             b.bounces++;
+            if (b.type)
+                s.events.push({ type: 'bounce', x, y, bulletType: b.type });
             let rx = w.nx ? -1 : 1, ry = w.ny ? -1 : 1;
             b.vx *= rx;
             b.vy *= ry;
@@ -528,6 +585,44 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
         if (!t.alive || (!t.chainLeft && t.skill !== 'laser' && t.skill !== 'chain'))
             return [];
         return laserPath(s, t, !!t.chainLeft || t.skill === 'chain');
+    }
+    function projectile(type, owner, { x, y }, heading) {
+        const { speed, ttl } = projectiles[type];
+        return { x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed,
+            owner, ttl, bounces: 0, type, age: 0 };
+    }
+    function burstOrigin(walls, { x, y }) {
+        // Trace requires a free starting point, including at joins between padded walls.
+        const pad = C.shrapnelRadius + .001;
+        const inside = (px, py, w) => px > w.x - pad && px < w.x + w.w + pad
+            && py > w.y - pad && py < w.y + w.h + pad;
+        const touching = walls.filter(w => inside(x, y, w));
+        if (!touching.length)
+            return { x, y };
+        const xs = [x], ys = [y];
+        for (const w of touching) {
+            xs.push(w.x - pad, w.x + w.w + pad);
+            ys.push(w.y - pad, w.y + w.h + pad);
+        }
+        let best = null, distance = Infinity;
+        for (const px of xs) for (const py of ys) {
+            const d = Math.hypot(px - x, py - y);
+            if (d >= distance || px < pad || py < pad || px > C.width - pad || py > C.height - pad
+                || walls.some(w => inside(px, py, w)))
+                continue;
+            best = { x: px, y: py };
+            distance = d;
+        }
+        return best;
+    }
+    function detonate(s, b, fragments) {
+        const { owner, x, y } = b, heading = Math.atan2(b.vy, b.vx);
+        s.events.push({ type: 'frag', x, y, owner });
+        const origin = burstOrigin(s.walls, b);
+        if (!origin)
+            return;
+        for (let k = 0; k < C.shrapnelCount; k++)
+            fragments.push(projectile('shrapnel', owner, origin, heading + k * TAU / C.shrapnelCount));
     }
     function step(s, actions = []) {
         if (s.done)
@@ -579,25 +674,27 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
             const segments = laserPath(s, t, chain, hit);
             if (!segments.length)
                 return false;
-            s.events.push({ type: 'laser', x: segments[0].x1, y: segments[0].y1, owner: t.id, segments, chain });
+            const x = segments[0].x1, y = segments[0].y1;
+            s.events.push({ type: 'fire', x, y, angle: t.angle, owner: t.id, weapon: chain ? 'chain' : 'laser' });
+            s.events.push({ type: 'laser', x, y, owner: t.id, segments, chain });
             t.shots++;
             return true;
         }
         function shoot(t, type) {
-            let p = muzzle(s, t, C.bulletRadius);
-            if (!p)
+            const count = type === 'scatter' ? C.scatterCount : 1;
+            let muzzlePoint = null;
+            for (let i = 0; i < count; i++) {
+                const heading = t.angle + (i - (count - 1) / 2) * C.scatterSpread;
+                const p = muzzle(s, t, projectiles[type].radius, heading);
+                if (!p)
+                    continue;
+                s.bullets.push(projectile(type, t.id, p, heading));
+                if (!muzzlePoint || i <= (count - 1) / 2)
+                    muzzlePoint = p;
+            }
+            if (!muzzlePoint)
                 return false;
-            let speed = type === 'homing' ? C.homingSpeed : C.bulletSpeed;
-            s.bullets.push({
-                ...p,
-                vx: Math.cos(t.angle) * speed,
-                vy: Math.sin(t.angle) * speed,
-                owner: t.id,
-                ttl: C.bulletTTL,
-                bounces: 0,
-                type,
-                age: 0
-            });
+            s.events.push({ type: 'fire', ...muzzlePoint, angle: t.angle, owner: t.id, weapon: type });
             t.shots++;
             return true;
         }
@@ -612,7 +709,15 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
                 t.cooldown = C.cooldown;
                 continue;
             }
-            if (!a.fire || t.cooldown || t.chainLeft)
+            if (!a.fire)
+                continue;
+            const bomb = s.bullets.find(b => b.owner === t.id && b.type === 'frag' && b.age >= C.fragArmTicks);
+            if (bomb) {
+                bomb.ttl = 0;
+                t.cooldown = C.cooldown;
+                continue;
+            }
+            if (t.cooldown || t.chainLeft)
                 continue;
             let type = t.skill || 'shell';
             const chain = type === 'chain';
@@ -626,7 +731,12 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
                 t.chainAt = s.tick + C.chainInterval;
             }
         }
+        const fragments = [];
         s.bullets = s.bullets.filter(b => {
+            if (b.type === 'frag' && b.ttl <= 1) {
+                detonate(s, b, fragments);
+                return false;
+            }
             if (b.type === 'homing' && b.age >= 9) {
                 let ts = s.tanks.filter(t => t.alive && t.id !== b.owner).sort((a, c) => dist(a, b) - dist(c, b));
                 if (ts.length) {
@@ -638,8 +748,10 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
             }
             b.age++;
             b.ttl--;
-            return b.ttl > 0 && trace(s, b, b.vx * dt, b.vy * dt, C.bulletRadius, C.maxBounces, hit);
+            const spec = projectiles[b.type];
+            return b.ttl > 0 && trace(s, b, b.vx * dt, b.vy * dt, spec.radius, spec.bounces, hit);
         });
+        s.bullets.push(...fragments);
         for (let t of s.tanks) {
             if (!t.alive || !damage[t.id].length)
                 continue;
@@ -683,29 +795,121 @@ dialog .muted{border-top:1px solid var(--line);padding-top:12px}
     };
 });
 </script>
-<script>const BUILTINS={"scout":"function createBot({seed,playerId}) {\n  const style=0, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));\n  let last=null,stuck=0,goal=null,route=[];\n  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);\n  function clear(o,a,b,pad=17){return !o.walls.some(w=>{let lo=0,hi=1;for(let [v,d,min,max] of [[a.x,b.x-a.x,w.x-pad,w.x+w.w+pad],[a.y,b.y-a.y,w.y-pad,w.y+w.h+pad]]){if(Math.abs(d)\u003c1e-9){if(v\u003cmin||v>max)return false}else{let x=(min-v)/d,y=(max-v)/d;if(x>y)[x,y]=[y,x];lo=Math.max(lo,x);hi=Math.min(hi,y);if(lo>hi)return false}}return true})}\n  function path(o,s,g){let cells=[],n=o.arena.width/120;for(let y=60;y\u003co.arena.height;y+=120)for(let x=60;x\u003co.arena.width;x+=120)cells.push({x,y});let idx=p=>Math.min(cells.length-1,Math.max(0,Math.floor(p.y/120)*n+Math.floor(p.x/120))),a=idx(s),b=idx(g),q=[a],prev=new Map([[a,-1]]);while(q.length){let i=q.shift();if(i===b)break;for(let j of [i-1,i+1,i-n,i+n])if(cells[j]&&!prev.has(j)&&dist(cells[i],cells[j])===120&&clear(o,cells[i],cells[j])){prev.set(j,i);q.push(j)}}let out=[];if(prev.has(b)){for(let i=b;i!==-1;i=prev.get(i))out.unshift(cells[i]);if(out.length>1&&clear(o,s,out[1]))out.shift();else if(out.length&&dist(s,out[0])\u003c25)out.shift()}return out}\n  return {step(o){let s=o.self,es=o.enemies.filter(x=>x.alive).sort((a,b)=>dist(s,a)-dist(s,b));if(!es.length)return {};let e=es[0],aim=wrap(Math.atan2(e.y-s.y,e.x-s.x)-s.angle),los=clear(o,s,e,4),pickup=!s.skill&&o.pickups.slice().sort((a,b)=>dist(s,a)-dist(s,b))[0];\n    if(last&&dist(last,s)\u003c1)stuck++;else stuck=0;last={x:s.x,y:s.y};let g=style!==2&&pickup&&(!los||style===0)?pickup:e;\n    if(los&&Math.abs(aim)\u003c0.18)return {turn:aim*4,throttle:style===1?-0.65:0,fire:true};\n    if(los&&dist(s,e)\u003c230)return {turn:aim*4,throttle:0,fire:Math.abs(aim)\u003c.22};\n    if(!goal||dist(goal,g)>70||!route.length||o.tick%120===0){goal={x:g.x,y:g.y};route=path(o,s,g)}while(route.length&&(dist(s,route[0])\u003c20||route.length>1&&clear(o,s,route[1])))route.shift();let p=clear(o,s,g)?g:route[0]||g,err=wrap(Math.atan2(p.y-s.y,p.x-s.x)-s.angle);if(stuck>25&&Math.abs(err)\u003c.3){route=path(o,s,g);return {turn:style===1?-1:1,throttle:-.7,fire:false}}return {turn:err*4,throttle:Math.abs(err)>.5?0:1,fire:los&&Math.abs(aim)\u003c.18||style===2&&o.tick%60===0};\n  }};\n}\n","orbit":"function createBot({seed,playerId}) {\n  const style=1, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));\n  let last=null,stuck=0,goal=null,route=[];\n  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);\n  function clear(o,a,b,pad=17){return !o.walls.some(w=>{let lo=0,hi=1;for(let [v,d,min,max] of [[a.x,b.x-a.x,w.x-pad,w.x+w.w+pad],[a.y,b.y-a.y,w.y-pad,w.y+w.h+pad]]){if(Math.abs(d)\u003c1e-9){if(v\u003cmin||v>max)return false}else{let x=(min-v)/d,y=(max-v)/d;if(x>y)[x,y]=[y,x];lo=Math.max(lo,x);hi=Math.min(hi,y);if(lo>hi)return false}}return true})}\n  function path(o,s,g){let cells=[],n=o.arena.width/120;for(let y=60;y\u003co.arena.height;y+=120)for(let x=60;x\u003co.arena.width;x+=120)cells.push({x,y});let idx=p=>Math.min(cells.length-1,Math.max(0,Math.floor(p.y/120)*n+Math.floor(p.x/120))),a=idx(s),b=idx(g),q=[a],prev=new Map([[a,-1]]);while(q.length){let i=q.shift();if(i===b)break;for(let j of [i-1,i+1,i-n,i+n])if(cells[j]&&!prev.has(j)&&dist(cells[i],cells[j])===120&&clear(o,cells[i],cells[j])){prev.set(j,i);q.push(j)}}let out=[];if(prev.has(b)){for(let i=b;i!==-1;i=prev.get(i))out.unshift(cells[i]);if(out.length>1&&clear(o,s,out[1]))out.shift();else if(out.length&&dist(s,out[0])\u003c25)out.shift()}return out}\n  return {step(o){let s=o.self,es=o.enemies.filter(x=>x.alive).sort((a,b)=>dist(s,a)-dist(s,b));if(!es.length)return {};let e=es[0],aim=wrap(Math.atan2(e.y-s.y,e.x-s.x)-s.angle),los=clear(o,s,e,4),pickup=!s.skill&&o.pickups.slice().sort((a,b)=>dist(s,a)-dist(s,b))[0];\n    if(last&&dist(last,s)\u003c1)stuck++;else stuck=0;last={x:s.x,y:s.y};let g=style!==2&&pickup&&(!los||style===0)?pickup:e;\n    if(los&&Math.abs(aim)\u003c0.18)return {turn:aim*4,throttle:style===1?-0.65:0,fire:true};\n    if(los&&dist(s,e)\u003c230)return {turn:aim*4,throttle:0,fire:Math.abs(aim)\u003c.22};\n    if(!goal||dist(goal,g)>70||!route.length||o.tick%120===0){goal={x:g.x,y:g.y};route=path(o,s,g)}while(route.length&&(dist(s,route[0])\u003c20||route.length>1&&clear(o,s,route[1])))route.shift();let p=clear(o,s,g)?g:route[0]||g,err=wrap(Math.atan2(p.y-s.y,p.x-s.x)-s.angle);if(stuck>25&&Math.abs(err)\u003c.3){route=path(o,s,g);return {turn:style===1?-1:1,throttle:-.7,fire:false}}return {turn:err*4,throttle:Math.abs(err)>.5?0:1,fire:los&&Math.abs(aim)\u003c.18||style===2&&o.tick%60===0};\n  }};\n}\n","rookie":"function createBot({seed,playerId}) {\n  const style=2, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));\n  let last=null,stuck=0,goal=null,route=[];\n  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);\n  function clear(o,a,b,pad=17){return !o.walls.some(w=>{let lo=0,hi=1;for(let [v,d,min,max] of [[a.x,b.x-a.x,w.x-pad,w.x+w.w+pad],[a.y,b.y-a.y,w.y-pad,w.y+w.h+pad]]){if(Math.abs(d)\u003c1e-9){if(v\u003cmin||v>max)return false}else{let x=(min-v)/d,y=(max-v)/d;if(x>y)[x,y]=[y,x];lo=Math.max(lo,x);hi=Math.min(hi,y);if(lo>hi)return false}}return true})}\n  function path(o,s,g){let cells=[],n=o.arena.width/120;for(let y=60;y\u003co.arena.height;y+=120)for(let x=60;x\u003co.arena.width;x+=120)cells.push({x,y});let idx=p=>Math.min(cells.length-1,Math.max(0,Math.floor(p.y/120)*n+Math.floor(p.x/120))),a=idx(s),b=idx(g),q=[a],prev=new Map([[a,-1]]);while(q.length){let i=q.shift();if(i===b)break;for(let j of [i-1,i+1,i-n,i+n])if(cells[j]&&!prev.has(j)&&dist(cells[i],cells[j])===120&&clear(o,cells[i],cells[j])){prev.set(j,i);q.push(j)}}let out=[];if(prev.has(b)){for(let i=b;i!==-1;i=prev.get(i))out.unshift(cells[i]);if(out.length>1&&clear(o,s,out[1]))out.shift();else if(out.length&&dist(s,out[0])\u003c25)out.shift()}return out}\n  return {step(o){let s=o.self,es=o.enemies.filter(x=>x.alive).sort((a,b)=>dist(s,a)-dist(s,b));if(!es.length)return {};let e=es[0],aim=wrap(Math.atan2(e.y-s.y,e.x-s.x)-s.angle),los=clear(o,s,e,4),pickup=!s.skill&&o.pickups.slice().sort((a,b)=>dist(s,a)-dist(s,b))[0];\n    if(last&&dist(last,s)\u003c1)stuck++;else stuck=0;last={x:s.x,y:s.y};let g=style!==2&&pickup&&(!los||style===0)?pickup:e;\n    if(los&&Math.abs(aim)\u003c0.18)return {turn:aim*4,throttle:style===1?-0.65:0,fire:true};\n    if(los&&dist(s,e)\u003c230)return {turn:aim*4,throttle:0,fire:Math.abs(aim)\u003c.22};\n    if(!goal||dist(goal,g)>70||!route.length||o.tick%120===0){goal={x:g.x,y:g.y};route=path(o,s,g)}while(route.length&&(dist(s,route[0])\u003c20||route.length>1&&clear(o,s,route[1])))route.shift();let p=clear(o,s,g)?g:route[0]||g,err=wrap(Math.atan2(p.y-s.y,p.x-s.x)-s.angle);if(stuck>25&&Math.abs(err)\u003c.3){route=path(o,s,g);return {turn:style===1?-1:1,throttle:-.7,fire:false}}return {turn:err*4,throttle:Math.abs(err)>.5?0:1,fire:los&&Math.abs(aim)\u003c.18||style===2&&o.tick%60===0};\n  }};\n}\n"};</script>
+<script>const BUILTINS={"scout":"function createBot() {\n    const { abs, atan2, cos, sin, hypot, min, max, floor, PI } = Math;\n    const distance = (a, b) => hypot(a.x - b.x, a.y - b.y);\n    const bearing = (a, b) => atan2(b.y - a.y, b.x - a.x);\n    const wrap = a => atan2(sin(a), cos(a));\n    const clamp = a => max(-1, min(1, a));\n    let c, walls, cells, self, enemies;\n\n    // Ray against the expanded wall rectangles. A corner can flip both axes.\n    function ray(x, y, dx, dy, pad, range) {\n        let length = range, flipX = false, flipY = false;\n        const ix = 1 / (dx || 1e-15), iy = 1 / (dy || 1e-15);\n        for (const w of walls) {\n            const x0 = (w.x - pad - x) * ix, x1 = (w.x + w.w + pad - x) * ix;\n            const nearX = min(x0, x1);\n            if (nearX > length || max(x0, x1) \u003c 0) continue;\n            const y0 = (w.y - pad - y) * iy, y1 = (w.y + w.h + pad - y) * iy;\n            const nearY = min(y0, y1), t = max(nearX, nearY);\n            if (t \u003c 0 || t > length || t > min(max(x0, x1), max(y0, y1))) continue;\n            flipX = nearX >= t - 1e-7 || (t === length && flipX);\n            flipY = nearY >= t - 1e-7 || (t === length && flipY);\n            length = t;\n        }\n        return { length, flipX, flipY };\n    }\n\n    function clear(a, b, pad) {\n        return ray(a.x, a.y, b.x - a.x, b.y - a.y, pad, 1).length === 1;\n    }\n\n    function cell(p) {\n        return cells[floor(p.y / c.cell) * (c.width / c.cell) + floor(p.x / c.cell)];\n    }\n\n    function observe(o) {\n        self = o.self;\n        enemies = o.enemies.filter(e => e.alive).sort((a, b) => distance(self, a) - distance(self, b));\n        if (cells) return;\n        c = o.constants;\n        walls = o.walls;\n        cells = [];\n        for (let y = c.cell / 2; y \u003c c.height; y += c.cell)\n            for (let x = c.cell / 2; x \u003c c.width; x += c.cell)\n                cells.push({ x, y, neighbors: [] });\n        for (const p of cells)\n            for (const q of cells)\n                if (abs(p.x - q.x) + abs(p.y - q.y) === c.cell && clear(p, q, c.radius))\n                    p.neighbors.push(q);\n    }\n\n    // Breadth-first from the current cell, then skip directly to visible waypoints.\n    function routes() {\n        const start = cell(self), queue = [start];\n        for (const p of cells) p.steps = Infinity;\n        start.steps = 0;\n        for (const p of queue) {\n            for (const q of p.neighbors) {\n                if (q.steps !== Infinity) continue;\n                q.steps = p.steps + 1;\n                q.prev = p;\n                queue.push(q);\n            }\n        }\n    }\n\n    function waypoint(goal) {\n        if (clear(self, goal, c.radius + 2)) return goal;\n        let p = cell(goal);\n        while (p.steps && p.prev && !clear(self, p, c.radius + 2)) p = p.prev;\n        return p;\n    }\n\n    const beam = type => type === 'laser' || type === 'chain';\n    const radius = type => beam(type) ? 1 : c[type + 'Radius'] || c.bulletRadius;\n    const speed = type => beam(type) ? Infinity : c[type + 'Speed'] || c.bulletSpeed;\n    const weapon = () => self.chainLeft ? 'chain' : self.skill || 'shell';\n\n    // Walk in order of impact, keeping distances measured from the tank center.\n    function trace(origin, angle, pad, range, bounces, visit) {\n        let { x, y } = origin, dx = cos(angle), dy = sin(angle), travelled = 0;\n        for (let i = 0; i \u003c= bounces && travelled \u003c range; i++) {\n            const { length, flipX, flipY } = ray(x, y, dx, dy, pad, range - travelled);\n            if (visit(x, y, dx, dy, length, travelled, i)) break;\n            if (!flipX && !flipY) break;\n            x += dx * length;\n            y += dy * length;\n            travelled += length;\n            if (flipX) x += (dx = -dx) * .001;\n            if (flipY) y += (dy = -dy) * .001;\n        }\n    }\n\n    function entry(x, y, dx, dy, p, r) {\n        const u = p.x - x, v = p.y - y, cross = u * dy - v * dx;\n        if (abs(cross) > r) return Infinity;\n        const along = u * dx + v * dy, half = Math.sqrt(r * r - cross * cross);\n        return along + half \u003c 0 ? Infinity : max(0, along - half);\n    }\n\n    function inspect(origin, angle, type, targets) {\n        const pad = radius(type), muzzle = c.radius + 7;\n        const limit = type === 'chain' ? c.chainBounces : type === 'laser' ? 0 : 3;\n        let blocked = false, unsafe = false, hit = null, travel = Infinity, banks = 0;\n        trace(origin, angle, pad, beam(type) ? c.laserRange + muzzle : 850, limit,\n            (x, y, dx, dy, length, total, bounce) => {\n                if (!bounce && length \u003c= muzzle) return blocked = true;\n                const offset = bounce ? 0 : muzzle;\n                let first = length;\n                for (const e of targets) {\n                    const t = offset + entry(x + dx * offset, y + dy * offset, dx, dy, e, c.radius + pad);\n                    if (t \u003c first) {\n                        hit = e;\n                        banks = bounce;\n                        travel = total + t;\n                        first = t;\n                    }\n                }\n                // A held forward command can carry us into the returning round.\n                const margin = beam(type) ? 0 : c.speed * (c.decisionEvery - 1) / c.hz + 1;\n                if (bounce && entry(x, y, dx, dy, origin, c.radius + pad + margin) \u003c= first) {\n                    unsafe = true;\n                    return true;\n                }\n                return !!hit;\n            });\n        return { blocked, unsafe, hit, travel, banks };\n    }\n\n    // The trigger is held for three ticks. Re-pressing it can detonate a live frag.\n    function detonate(o, corner) {\n        const bomb = o.bullets.find(b => b.owner === self.id && b.type === 'frag');\n        if (!bomb) return null;\n        if (bomb.age \u003c c.fragArmTicks || distance(self, bomb) \u003c 66) return false;\n        for (const e of enemies) {\n            const d = distance(bomb, e);\n            if (d \u003c 49 && clear(bomb, e, c.shrapnelRadius)) return true;\n            if (corner && d \u003c 86 && (!clear(self, e, c.bulletRadius) ||\n                (bomb.x - e.x) * bomb.vx + (bomb.y - e.y) * bomb.vy >= 0)) return true;\n        }\n        return false;\n    }\n\n    function drive(p, throttle, turn) {\n        const angle = p.angle + turn * c.turn / c.hz;\n        const step = throttle * (throttle > 0 ? c.speed : c.reverse) / c.hz;\n        let x = p.x + step * cos(angle), y = p.y + step * sin(angle);\n        if (!free(x, p.y)) x = p.x;\n        if (!free(x, y)) y = p.y;\n        return { x, y, angle };\n    }\n\n    function free(x, y) {\n        for (const w of walls) {\n            const dx = max(0, w.x - x, x - w.x - w.w);\n            if (dx >= c.radius) continue;\n            const dy = max(0, w.y - y, y - w.y - w.h);\n            if (dx * dx + dy * dy \u003c c.radius * c.radius) return false;\n        }\n        return true;\n    }\n\n    let last, blockedTicks = 0, recoverUntil = 0;\n    function navigate(o, target, fighting) {\n        routes();\n        if (last && last.moving && distance(self, last) \u003c 1) blockedTicks++;\n        else blockedTicks = 0;\n        let goal = target, best = Infinity;\n        if (!self.skill && !self.chainLeft) {\n            for (const p of o.pickups) {\n                const value = beam(p.type) ? 1.5 : p.type === 'scatter' ? 1.2 : 1;\n                const cost = (cell(p).steps * c.cell + distance(self, p)) / (2 * value);\n                if (cost \u003c best && (!fighting || cost \u003c 135)) {\n                    best = cost;\n                    goal = p;\n                }\n            }\n        }\n        if (blockedTicks >= 3) recoverUntil = o.tick + 18;\n        const point = o.tick \u003c recoverUntil ? cell(self) : waypoint(goal);\n        const error = wrap(bearing(self, point) - self.angle);\n        return { point, error, pickup: goal !== target };\n    }\n\n    function action(throttle, turn, fire) {\n        last = { x: self.x, y: self.y, moving: abs(throttle) > .5 };\n        return { throttle, turn, fire };\n    }\n\n    // A short look ahead suffices for approaching rounds and a nearby ricochet.\n    function dodge(o, throttle, turn) {\n        const threats = [];\n        for (const b of o.bullets) {\n            if (distance(b, self) > 155) continue;\n            const step = speed(b.type) / c.hz;\n            trace(b, atan2(b.vy, b.vx), radius(b.type), step * 8, 1,\n                (x, y, dx, dy, length, total, bounce) => {\n                    if (!bounce && !b.bounces && b.owner === self.id && b.type !== 'shrapnel') return;\n                    for (let t = max(1, Math.ceil(total / step)); t \u003c= min(8, b.ttl - 1); t++) {\n                        const d = t * step - total;\n                        if (d > length + 1e-6) break;\n                        threats.push({ x: x + dx * d, y: y + dy * d, t });\n                    }\n                });\n        }\n        if (!threats.length) return { throttle, turn };\n        let best = -1, choice;\n        for (const [v, r] of [[throttle, turn], [-1, 0], [1, 0], [1, 1], [1, -1], [-1, -1], [-1, 1]]) {\n            let clearance = 24;\n            for (const p of threats) {\n                const a = self.angle + r * c.turn * (p.t + 1) / (2 * c.hz);\n                const d = v * (v > 0 ? c.speed : c.reverse) * p.t / c.hz;\n                clearance = min(clearance, hypot(self.x + d * cos(a) - p.x, self.y + d * sin(a) - p.y));\n            }\n            if (clearance > best) {\n                best = clearance;\n                choice = { throttle: v, turn: r };\n            }\n            if (best >= 24) break;\n        }\n        return choice;\n    }\n\n    function trigger(o, pose, target) {\n        const burst = detonate(o, false);\n        if (burst !== null) return burst;\n        if (!target || self.cooldown > 1 || self.chainLeft) return false;\n        const type = weapon(), d = distance(pose, target);\n        if (type === 'scatter' && d > 320 || type === 'frag' && d > 290) return false;\n        const shot = inspect(pose, pose.angle, type, enemies);\n        if (shot.blocked || shot.unsafe || !shot.hit || shot.banks) return false;\n        if (type === 'scatter') {\n            for (const i of [-2, -1, 1, 2])\n                if (inspect(pose, pose.angle + i * c.scatterSpread, type, enemies).unsafe) return false;\n        }\n        return true;\n    }\n\n    return { step(o) {\n        observe(o);\n        if (!enemies.length) return {};\n        const visible = enemies.find(e => clear(self, e, radius(weapon())));\n        const target = visible || enemies[0], d = distance(self, target);\n        const route = navigate(o, target, visible && d \u003c 320);\n        const attack = visible && (!route.pickup || d \u003c 220);\n        const error = attack ? wrap(bearing(self, target) - self.angle) : route.error;\n        const turn = clamp(error * c.hz / (c.turn * c.decisionEvery));\n        let throttle = abs(error) \u003c .6 ? 1 : 0;\n        if (attack && d \u003c 205) throttle = d \u003c 90 ? -.7 : 0;\n        const move = dodge(o, throttle, turn);\n        const pose = drive(self, move.throttle, move.turn);\n        return action(move.throttle, move.turn, trigger(o, pose, visible));\n    } };\n}\n","orbit":"function createBot() {\n    const { abs, atan2, cos, sin, hypot, min, max, floor, PI } = Math;\n    const distance = (a, b) => hypot(a.x - b.x, a.y - b.y);\n    const bearing = (a, b) => atan2(b.y - a.y, b.x - a.x);\n    const wrap = a => atan2(sin(a), cos(a));\n    const clamp = a => max(-1, min(1, a));\n    let c, walls, cells, self, enemies;\n\n    // Ray against the expanded wall rectangles. A corner can flip both axes.\n    function ray(x, y, dx, dy, pad, range) {\n        let length = range, flipX = false, flipY = false;\n        const ix = 1 / (dx || 1e-15), iy = 1 / (dy || 1e-15);\n        for (const w of walls) {\n            const x0 = (w.x - pad - x) * ix, x1 = (w.x + w.w + pad - x) * ix;\n            const nearX = min(x0, x1);\n            if (nearX > length || max(x0, x1) \u003c 0) continue;\n            const y0 = (w.y - pad - y) * iy, y1 = (w.y + w.h + pad - y) * iy;\n            const nearY = min(y0, y1), t = max(nearX, nearY);\n            if (t \u003c 0 || t > length || t > min(max(x0, x1), max(y0, y1))) continue;\n            flipX = nearX >= t - 1e-7 || (t === length && flipX);\n            flipY = nearY >= t - 1e-7 || (t === length && flipY);\n            length = t;\n        }\n        return { length, flipX, flipY };\n    }\n\n    function clear(a, b, pad) {\n        return ray(a.x, a.y, b.x - a.x, b.y - a.y, pad, 1).length === 1;\n    }\n\n    function cell(p) {\n        return cells[floor(p.y / c.cell) * (c.width / c.cell) + floor(p.x / c.cell)];\n    }\n\n    function observe(o) {\n        self = o.self;\n        enemies = o.enemies.filter(e => e.alive).sort((a, b) => distance(self, a) - distance(self, b));\n        if (cells) return;\n        c = o.constants;\n        walls = o.walls;\n        cells = [];\n        for (let y = c.cell / 2; y \u003c c.height; y += c.cell)\n            for (let x = c.cell / 2; x \u003c c.width; x += c.cell)\n                cells.push({ x, y, neighbors: [] });\n        for (const p of cells)\n            for (const q of cells)\n                if (abs(p.x - q.x) + abs(p.y - q.y) === c.cell && clear(p, q, c.radius))\n                    p.neighbors.push(q);\n    }\n\n    // Breadth-first from the current cell, then skip directly to visible waypoints.\n    function routes() {\n        const start = cell(self), queue = [start];\n        for (const p of cells) p.steps = Infinity;\n        start.steps = 0;\n        for (const p of queue) {\n            for (const q of p.neighbors) {\n                if (q.steps !== Infinity) continue;\n                q.steps = p.steps + 1;\n                q.prev = p;\n                queue.push(q);\n            }\n        }\n    }\n\n    function waypoint(goal) {\n        if (clear(self, goal, c.radius + 2)) return goal;\n        let p = cell(goal);\n        while (p.steps && p.prev && !clear(self, p, c.radius + 2)) p = p.prev;\n        return p;\n    }\n\n    const beam = type => type === 'laser' || type === 'chain';\n    const radius = type => beam(type) ? 1 : c[type + 'Radius'] || c.bulletRadius;\n    const speed = type => beam(type) ? Infinity : c[type + 'Speed'] || c.bulletSpeed;\n    const weapon = () => self.chainLeft ? 'chain' : self.skill || 'shell';\n\n    // Walk in order of impact, keeping distances measured from the tank center.\n    function trace(origin, angle, pad, range, bounces, visit) {\n        let { x, y } = origin, dx = cos(angle), dy = sin(angle), travelled = 0;\n        for (let i = 0; i \u003c= bounces && travelled \u003c range; i++) {\n            const { length, flipX, flipY } = ray(x, y, dx, dy, pad, range - travelled);\n            if (visit(x, y, dx, dy, length, travelled, i)) break;\n            if (!flipX && !flipY) break;\n            x += dx * length;\n            y += dy * length;\n            travelled += length;\n            if (flipX) x += (dx = -dx) * .001;\n            if (flipY) y += (dy = -dy) * .001;\n        }\n    }\n\n    function entry(x, y, dx, dy, p, r) {\n        const u = p.x - x, v = p.y - y, cross = u * dy - v * dx;\n        if (abs(cross) > r) return Infinity;\n        const along = u * dx + v * dy, half = Math.sqrt(r * r - cross * cross);\n        return along + half \u003c 0 ? Infinity : max(0, along - half);\n    }\n\n    function inspect(origin, angle, type, targets) {\n        const pad = radius(type), muzzle = c.radius + 7;\n        const limit = type === 'chain' ? c.chainBounces : type === 'laser' ? 0 : 3;\n        let blocked = false, unsafe = false, hit = null, travel = Infinity, banks = 0;\n        trace(origin, angle, pad, beam(type) ? c.laserRange + muzzle : 850, limit,\n            (x, y, dx, dy, length, total, bounce) => {\n                if (!bounce && length \u003c= muzzle) return blocked = true;\n                const offset = bounce ? 0 : muzzle;\n                let first = length;\n                for (const e of targets) {\n                    const t = offset + entry(x + dx * offset, y + dy * offset, dx, dy, e, c.radius + pad);\n                    if (t \u003c first) {\n                        hit = e;\n                        banks = bounce;\n                        travel = total + t;\n                        first = t;\n                    }\n                }\n                // A held forward command can carry us into the returning round.\n                const margin = beam(type) ? 0 : c.speed * (c.decisionEvery - 1) / c.hz + 1;\n                if (bounce && entry(x, y, dx, dy, origin, c.radius + pad + margin) \u003c= first) {\n                    unsafe = true;\n                    return true;\n                }\n                return !!hit;\n            });\n        return { blocked, unsafe, hit, travel, banks };\n    }\n\n    // The trigger is held for three ticks. Re-pressing it can detonate a live frag.\n    function detonate(o, corner) {\n        const bomb = o.bullets.find(b => b.owner === self.id && b.type === 'frag');\n        if (!bomb) return null;\n        if (bomb.age \u003c c.fragArmTicks || distance(self, bomb) \u003c 66) return false;\n        for (const e of enemies) {\n            const d = distance(bomb, e);\n            if (d \u003c 49 && clear(bomb, e, c.shrapnelRadius)) return true;\n            if (corner && d \u003c 86 && (!clear(self, e, c.bulletRadius) ||\n                (bomb.x - e.x) * bomb.vx + (bomb.y - e.y) * bomb.vy >= 0)) return true;\n        }\n        return false;\n    }\n\n    function drive(p, throttle, turn) {\n        const angle = p.angle + turn * c.turn / c.hz;\n        const step = throttle * (throttle > 0 ? c.speed : c.reverse) / c.hz;\n        let x = p.x + step * cos(angle), y = p.y + step * sin(angle);\n        if (!free(x, p.y)) x = p.x;\n        if (!free(x, y)) y = p.y;\n        return { x, y, angle };\n    }\n\n    function free(x, y) {\n        for (const w of walls) {\n            const dx = max(0, w.x - x, x - w.x - w.w);\n            if (dx >= c.radius) continue;\n            const dy = max(0, w.y - y, y - w.y - w.h);\n            if (dx * dx + dy * dy \u003c c.radius * c.radius) return false;\n        }\n        return true;\n    }\n\n    let last, blockedTicks = 0, recoverUntil = 0;\n    function navigate(o, target, fighting) {\n        routes();\n        if (last && last.moving && distance(self, last) \u003c 1) blockedTicks++;\n        else blockedTicks = 0;\n        let goal = target, best = Infinity;\n        if (!self.skill && !self.chainLeft) {\n            for (const p of o.pickups) {\n                const value = beam(p.type) ? 1.5 : p.type === 'scatter' ? 1.2 : 1;\n                const cost = (cell(p).steps * c.cell + distance(self, p)) / (2 * value);\n                if (cost \u003c best && (!fighting || cost \u003c 135)) {\n                    best = cost;\n                    goal = p;\n                }\n            }\n        }\n        if (blockedTicks >= 3) recoverUntil = o.tick + 18;\n        const point = o.tick \u003c recoverUntil ? cell(self) : waypoint(goal);\n        const error = wrap(bearing(self, point) - self.angle);\n        return { point, error, pickup: goal !== target };\n    }\n\n    function action(throttle, turn, fire) {\n        last = { x: self.x, y: self.y, moving: abs(throttle) > .5 };\n        return { throttle, turn, fire };\n    }\n\n    // Collinear faces share a mirror. Verify each virtual target against the\n    // actual finite walls, including any intervening tanks and the shooter.\n    const mirrors = new Map();\n    function faces(pad) {\n        if (!mirrors.has(pad)) {\n            const xs = new Set(), ys = new Set();\n            for (const w of walls) {\n                xs.add(w.x - pad).add(w.x + w.w + pad);\n                ys.add(w.y - pad).add(w.y + w.h + pad);\n            }\n            mirrors.set(pad, [\n                ...Array.from(xs, x => ({ axis: 'x', at: x })),\n                ...Array.from(ys, y => ({ axis: 'y', at: y }))\n            ]);\n        }\n        return mirrors.get(pad);\n    }\n\n    function reflect(p, face) {\n        const k = face.axis;\n        return { x: p.x, y: p.y, [k]: 2 * face.at - p[k] };\n    }\n\n    function plan(type) {\n        const pad = radius(type), instant = beam(type);\n        const range = instant ? c.laserRange : type === 'scatter' ? 320 : type === 'frag' ? 310 : 610;\n        const planes = faces(pad);\n        let best = null, cost = Infinity;\n        for (const e of enemies) {\n            const d = distance(self, e);\n            if (d > range && !clear(self, e, pad)) continue;\n            function consider(image, banks, at) {\n                const length = distance(self, image);\n                if (banks && (length > range || length \u003c 50)) return;\n                const angle = bearing(self, image);\n                const score = abs(wrap(angle - self.angle)) * 87 + banks * 28 + length * (instant ? .09 : .63);\n                if (score >= cost) return;\n                const targets = enemies.map(p => p === e ? at : p);\n                const shot = inspect(self, angle, type, targets);\n                if (shot.unsafe || shot.blocked || shot.hit !== at || shot.banks !== banks || shot.travel > length + 1) return;\n                best = { angle, enemy: e, at };\n                cost = score;\n            }\n            consider(e, 0, e);\n            if (type === 'laser' || d > range || d * .63 + 28 >= cost && !instant) continue;\n            for (const f of planes) {\n                const k = f.axis;\n                if ((self[k] - f.at) * (e[k] - f.at) \u003c= 0) continue;\n                const image = reflect(e, f);\n                consider(image, 1, e);\n            }\n        }\n        return best;\n    }\n\n    function attack(o, pose, aim, route) {\n        const burst = detonate(o, true);\n        if (burst !== null) return burst;\n        if (self.cooldown > 1 || self.chainLeft) return false;\n        const type = weapon(), angle = pose.angle;\n        const targets = aim ? enemies.map(e => e === aim.enemy ? aim.at : e) : enemies;\n        const shot = inspect(pose, angle, type, targets);\n        if (shot.blocked || shot.unsafe) return false;\n        if (type === 'scatter') {\n            let close = shot.travel \u003c 320;\n            for (const i of [-2, -1, 1, 2]) {\n                const side = inspect(pose, angle + i * c.scatterSpread, type, targets);\n                if (side.unsafe) return false;\n                if (side.travel \u003c 280) close = true;\n            }\n            return close;\n        }\n        if (type === 'frag' && shot.travel > 310) return false;\n        if (shot.hit && shot.banks \u003c= 1) return true;\n        return false;\n    }\n\n    // Project once per observation, then reuse the same time slices for each move.\n    function forecast(o, horizon) {\n        const field = Array.from({ length: horizon + 1 }, () => []);\n        function mark(t, x, y, r, weight = 1) {\n            const reach = c.speed * t / c.hz + r + 26;\n            if (abs(x - self.x) \u003c= reach && abs(y - self.y) \u003c= reach)\n                field[t].push({ x, y, r, weight });\n        }\n        for (const b of o.bullets) {\n            const pad = radius(b.type), step = speed(b.type) / c.hz;\n            const end = min(horizon, b.ttl - 1);\n            if (end \u003c 1 || distance(b, self) > end * (step + c.speed / c.hz) + 48) continue;\n            const count = (c[b.type + 'Bounces'] ?? c.maxBounces) - b.bounces;\n            trace(b, atan2(b.vy, b.vx), pad, step * end, count,\n                (x, y, dx, dy, length, total, bounce) => {\n                    if (!bounce && !b.bounces && b.owner === self.id && b.type !== 'shrapnel') return;\n                    for (let t = max(1, Math.ceil(total / step)); t \u003c= end; t++) {\n                        const d = t * step - total;\n                        if (d > length + 1e-6) break;\n                        const px = x + dx * d, py = y + dy * d;\n                        mark(t, px, py, c.radius + pad);\n                    }\n                });\n        }\n        const lines = [];\n        for (const e of enemies) {\n            if (!e.chainLeft && !beam(e.skill)) continue;\n            const chain = e.chainLeft || e.skill === 'chain';\n            const due = e.chainLeft ? e.chainAt - o.tick + 1 : max(1, e.cooldown);\n            if (due > horizon) continue;\n            trace(e, e.angle, 1, c.laserRange, chain ? c.chainBounces : 0,\n                (x, y, dx, dy, length, total) => {\n                    if (!total && length \u003c c.radius + 7) return true;\n                    lines.push({ x, y, dx, dy, length, due });\n                });\n        }\n        return { field, lines };\n    }\n\n    function danger(threats, p, t) {\n        let risk = 0;\n        for (const b of threats.field[t]) {\n            const gap = hypot(p.x - b.x, p.y - b.y) - b.r;\n            if (gap \u003c 17) risk += b.weight * (max(0, 17 - gap) + (gap \u003c 1 ? (t \u003c= c.decisionEvery ? 5000 : 240) : 0));\n        }\n        for (const line of threats.lines) {\n            if (t \u003c line.due) continue;\n            const u = p.x - line.x, v = p.y - line.y;\n            const along = max(0, min(line.length, u * line.dx + v * line.dy));\n            const d = hypot(u - along * line.dx, v - along * line.dy);\n            risk += max(0, 30 - d) * 2;\n        }\n        return risk / (1 + .13 * t);\n    }\n\n    function maneuver(o, aim, route) {\n        const target = aim ? aim.enemy : enemies[0], d = distance(self, target);\n        const duel = aim && (!route.pickup || d \u003c 240 || beam(weapon()));\n        const error = duel ? wrap(aim.angle - self.angle) : route.error;\n        const turn = clamp(error * c.hz / (c.turn * c.decisionEvery));\n        let throttle = abs(error) \u003c .66 ? 1 : 0;\n        if (duel && d \u003c 235) throttle = d \u003c 135 ? -1 : 0;\n        const horizon = 12, threats = forecast(o, horizon);\n        let best = Infinity, move;\n        for (const [v, r] of [[throttle, turn], [1, turn], [-1, turn], [0, turn],\n            [1, 1], [1, -1], [-1, 1], [-1, -1]]) {\n            let cost = 12 * abs(v - throttle) + 20 * abs(r - turn);\n            if (cost >= best) continue;\n            let p = self;\n            for (let t = 1; t \u003c= horizon; t++) {\n                p = drive(p, v, t \u003c= 6 ? r : 0);\n                cost += danger(threats, p, t);\n            }\n            if (cost \u003c best) {\n                best = cost;\n                move = { throttle: v, turn: r };\n            }\n        }\n        return move;\n    }\n\n    return { step(o) {\n        observe(o);\n        if (!enemies.length) return {};\n        const aim = plan(weapon());\n        const route = navigate(o, aim ? aim.enemy : enemies[0], !!aim);\n        const { throttle, turn } = maneuver(o, aim, route);\n        const pose = drive(self, throttle, turn);\n        return action(throttle, turn, attack(o, pose, aim, route));\n    } };\n}\n","rookie":"function createBot() {\n    const { abs, atan2, cos, sin, hypot, min, max, floor, PI } = Math;\n    const distance = (a, b) => hypot(a.x - b.x, a.y - b.y);\n    const bearing = (a, b) => atan2(b.y - a.y, b.x - a.x);\n    const wrap = a => atan2(sin(a), cos(a));\n    const clamp = a => max(-1, min(1, a));\n    let c, walls, cells, self, enemies;\n\n    // Ray against the expanded wall rectangles. A corner can flip both axes.\n    function ray(x, y, dx, dy, pad, range) {\n        let length = range, flipX = false, flipY = false;\n        const ix = 1 / (dx || 1e-15), iy = 1 / (dy || 1e-15);\n        for (const w of walls) {\n            const x0 = (w.x - pad - x) * ix, x1 = (w.x + w.w + pad - x) * ix;\n            const nearX = min(x0, x1);\n            if (nearX > length || max(x0, x1) \u003c 0) continue;\n            const y0 = (w.y - pad - y) * iy, y1 = (w.y + w.h + pad - y) * iy;\n            const nearY = min(y0, y1), t = max(nearX, nearY);\n            if (t \u003c 0 || t > length || t > min(max(x0, x1), max(y0, y1))) continue;\n            flipX = nearX >= t - 1e-7 || (t === length && flipX);\n            flipY = nearY >= t - 1e-7 || (t === length && flipY);\n            length = t;\n        }\n        return { length, flipX, flipY };\n    }\n\n    function clear(a, b, pad) {\n        return ray(a.x, a.y, b.x - a.x, b.y - a.y, pad, 1).length === 1;\n    }\n\n    function cell(p) {\n        return cells[floor(p.y / c.cell) * (c.width / c.cell) + floor(p.x / c.cell)];\n    }\n\n    function observe(o) {\n        self = o.self;\n        enemies = o.enemies.filter(e => e.alive).sort((a, b) => distance(self, a) - distance(self, b));\n        if (cells) return;\n        c = o.constants;\n        walls = o.walls;\n        cells = [];\n        for (let y = c.cell / 2; y \u003c c.height; y += c.cell)\n            for (let x = c.cell / 2; x \u003c c.width; x += c.cell)\n                cells.push({ x, y, neighbors: [] });\n        for (const p of cells)\n            for (const q of cells)\n                if (abs(p.x - q.x) + abs(p.y - q.y) === c.cell && clear(p, q, c.radius))\n                    p.neighbors.push(q);\n    }\n\n    // Breadth-first from the current cell, then skip directly to visible waypoints.\n    function routes() {\n        const start = cell(self), queue = [start];\n        for (const p of cells) p.steps = Infinity;\n        start.steps = 0;\n        for (const p of queue) {\n            for (const q of p.neighbors) {\n                if (q.steps !== Infinity) continue;\n                q.steps = p.steps + 1;\n                q.prev = p;\n                queue.push(q);\n            }\n        }\n    }\n\n    function waypoint(goal) {\n        if (clear(self, goal, c.radius + 2)) return goal;\n        let p = cell(goal);\n        while (p.steps && p.prev && !clear(self, p, c.radius + 2)) p = p.prev;\n        return p;\n    }\n\n    let nextShot = 0;\n    return { step(o) {\n        observe(o);\n        const target = enemies[0];\n        if (!target) return {};\n        routes();\n        const visible = clear(self, target, c.bulletRadius);\n        const aim = bearing(self, visible ? target : waypoint(target));\n        const error = wrap(aim - self.angle);\n        const turn = clamp(error * 3) * .72;\n        const heading = self.angle + turn * c.turn / c.hz;\n        const room = ray(self.x, self.y, cos(heading), sin(heading), c.bulletRadius, 55);\n        const fire = visible && abs(error) \u003c .13 && room.length >= 55 && o.tick >= nextShot;\n        if (fire) nextShot = o.tick + c.hz;\n        const approach = !visible || distance(self, target) > 220;\n        return { turn, throttle: approach && abs(error) \u003c .55 ? .66 : 0, fire };\n    } };\n}\n","viper":"function createBot() {\n    const { abs, atan2, cos, sin, hypot, min, max, floor, PI } = Math;\n    const distance = (a, b) => hypot(a.x - b.x, a.y - b.y);\n    const bearing = (a, b) => atan2(b.y - a.y, b.x - a.x);\n    const wrap = a => atan2(sin(a), cos(a));\n    const clamp = a => max(-1, min(1, a));\n    let c, walls, cells, self, enemies;\n\n    // Ray against the expanded wall rectangles. A corner can flip both axes.\n    function ray(x, y, dx, dy, pad, range) {\n        let length = range, flipX = false, flipY = false;\n        const ix = 1 / (dx || 1e-15), iy = 1 / (dy || 1e-15);\n        for (const w of walls) {\n            const x0 = (w.x - pad - x) * ix, x1 = (w.x + w.w + pad - x) * ix;\n            const nearX = min(x0, x1);\n            if (nearX > length || max(x0, x1) \u003c 0) continue;\n            const y0 = (w.y - pad - y) * iy, y1 = (w.y + w.h + pad - y) * iy;\n            const nearY = min(y0, y1), t = max(nearX, nearY);\n            if (t \u003c 0 || t > length || t > min(max(x0, x1), max(y0, y1))) continue;\n            flipX = nearX >= t - 1e-7 || (t === length && flipX);\n            flipY = nearY >= t - 1e-7 || (t === length && flipY);\n            length = t;\n        }\n        return { length, flipX, flipY };\n    }\n\n    function clear(a, b, pad) {\n        return ray(a.x, a.y, b.x - a.x, b.y - a.y, pad, 1).length === 1;\n    }\n\n    function cell(p) {\n        return cells[floor(p.y / c.cell) * (c.width / c.cell) + floor(p.x / c.cell)];\n    }\n\n    function observe(o) {\n        self = o.self;\n        enemies = o.enemies.filter(e => e.alive).sort((a, b) => distance(self, a) - distance(self, b));\n        if (cells) return;\n        c = o.constants;\n        walls = o.walls;\n        cells = [];\n        for (let y = c.cell / 2; y \u003c c.height; y += c.cell)\n            for (let x = c.cell / 2; x \u003c c.width; x += c.cell)\n                cells.push({ x, y, neighbors: [] });\n        for (const p of cells)\n            for (const q of cells)\n                if (abs(p.x - q.x) + abs(p.y - q.y) === c.cell && clear(p, q, c.radius))\n                    p.neighbors.push(q);\n    }\n\n    // Breadth-first from the current cell, then skip directly to visible waypoints.\n    function routes() {\n        const start = cell(self), queue = [start];\n        for (const p of cells) p.steps = Infinity;\n        start.steps = 0;\n        for (const p of queue) {\n            for (const q of p.neighbors) {\n                if (q.steps !== Infinity) continue;\n                q.steps = p.steps + 1;\n                q.prev = p;\n                queue.push(q);\n            }\n        }\n    }\n\n    function waypoint(goal) {\n        if (clear(self, goal, c.radius + 2)) return goal;\n        let p = cell(goal);\n        while (p.steps && p.prev && !clear(self, p, c.radius + 2)) p = p.prev;\n        return p;\n    }\n\n    const beam = type => type === 'laser' || type === 'chain';\n    const radius = type => beam(type) ? 1 : c[type + 'Radius'] || c.bulletRadius;\n    const speed = type => beam(type) ? Infinity : c[type + 'Speed'] || c.bulletSpeed;\n    const weapon = () => self.chainLeft ? 'chain' : self.skill || 'shell';\n\n    // Walk in order of impact, keeping distances measured from the tank center.\n    function trace(origin, angle, pad, range, bounces, visit) {\n        let { x, y } = origin, dx = cos(angle), dy = sin(angle), travelled = 0;\n        for (let i = 0; i \u003c= bounces && travelled \u003c range; i++) {\n            const { length, flipX, flipY } = ray(x, y, dx, dy, pad, range - travelled);\n            if (visit(x, y, dx, dy, length, travelled, i)) break;\n            if (!flipX && !flipY) break;\n            x += dx * length;\n            y += dy * length;\n            travelled += length;\n            if (flipX) x += (dx = -dx) * .001;\n            if (flipY) y += (dy = -dy) * .001;\n        }\n    }\n\n    function entry(x, y, dx, dy, p, r) {\n        const u = p.x - x, v = p.y - y, cross = u * dy - v * dx;\n        if (abs(cross) > r) return Infinity;\n        const along = u * dx + v * dy, half = Math.sqrt(r * r - cross * cross);\n        return along + half \u003c 0 ? Infinity : max(0, along - half);\n    }\n\n    function inspect(origin, angle, type, targets) {\n        const pad = radius(type), muzzle = c.radius + 7;\n        const limit = type === 'chain' ? c.chainBounces : type === 'laser' ? 0 : 3;\n        let blocked = false, unsafe = false, hit = null, travel = Infinity, banks = 0;\n        trace(origin, angle, pad, beam(type) ? c.laserRange + muzzle : 850, limit,\n            (x, y, dx, dy, length, total, bounce) => {\n                if (!bounce && length \u003c= muzzle) return blocked = true;\n                const offset = bounce ? 0 : muzzle;\n                let first = length;\n                for (const e of targets) {\n                    const t = offset + entry(x + dx * offset, y + dy * offset, dx, dy, e, c.radius + pad);\n                    if (t \u003c first) {\n                        hit = e;\n                        banks = bounce;\n                        travel = total + t;\n                        first = t;\n                    }\n                }\n                // A held forward command can carry us into the returning round.\n                const margin = beam(type) ? 0 : c.speed * (c.decisionEvery - 1) / c.hz + 1;\n                if (bounce && entry(x, y, dx, dy, origin, c.radius + pad + margin) \u003c= first) {\n                    unsafe = true;\n                    return true;\n                }\n                return !!hit;\n            });\n        return { blocked, unsafe, hit, travel, banks };\n    }\n\n    // The trigger is held for three ticks. Re-pressing it can detonate a live frag.\n    function detonate(o, corner) {\n        const bomb = o.bullets.find(b => b.owner === self.id && b.type === 'frag');\n        if (!bomb) return null;\n        if (bomb.age \u003c c.fragArmTicks || distance(self, bomb) \u003c 66) return false;\n        for (const e of enemies) {\n            const d = distance(bomb, e);\n            if (d \u003c 49 && clear(bomb, e, c.shrapnelRadius)) return true;\n            if (corner && d \u003c 86 && (!clear(self, e, c.bulletRadius) ||\n                (bomb.x - e.x) * bomb.vx + (bomb.y - e.y) * bomb.vy >= 0)) return true;\n        }\n        return false;\n    }\n\n    function drive(p, throttle, turn) {\n        const angle = p.angle + turn * c.turn / c.hz;\n        const step = throttle * (throttle > 0 ? c.speed : c.reverse) / c.hz;\n        let x = p.x + step * cos(angle), y = p.y + step * sin(angle);\n        if (!free(x, p.y)) x = p.x;\n        if (!free(x, y)) y = p.y;\n        return { x, y, angle };\n    }\n\n    function free(x, y) {\n        for (const w of walls) {\n            const dx = max(0, w.x - x, x - w.x - w.w);\n            if (dx >= c.radius) continue;\n            const dy = max(0, w.y - y, y - w.y - w.h);\n            if (dx * dx + dy * dy \u003c c.radius * c.radius) return false;\n        }\n        return true;\n    }\n\n    let last, blockedTicks = 0, recoverUntil = 0;\n    function navigate(o, target, fighting) {\n        routes();\n        if (last && last.moving && distance(self, last) \u003c 1) blockedTicks++;\n        else blockedTicks = 0;\n        let goal = target, best = Infinity;\n        if (!self.skill && !self.chainLeft) {\n            for (const p of o.pickups) {\n                const value = beam(p.type) ? 1.5 : p.type === 'scatter' ? 1.2 : 1;\n                const cost = (cell(p).steps * c.cell + distance(self, p)) / (2 * value);\n                if (cost \u003c best && (!fighting || cost \u003c 135)) {\n                    best = cost;\n                    goal = p;\n                }\n            }\n        }\n        if (blockedTicks >= 3) recoverUntil = o.tick + 18;\n        const point = o.tick \u003c recoverUntil ? cell(self) : waypoint(goal);\n        const error = wrap(bearing(self, point) - self.angle);\n        return { point, error, pickup: goal !== target };\n    }\n\n    function action(throttle, turn, fire) {\n        last = { x: self.x, y: self.y, moving: abs(throttle) > .5 };\n        return { throttle, turn, fire };\n    }\n\n    let previous = [];\n    function lead(e, type) {\n        const old = previous.find(p => p.id === e.id);\n        if (!old) return e;\n        const vx = (e.x - old.x) / c.decisionEvery, vy = (e.y - old.y) / c.decisionEvery;\n        if (hypot(vx, vy) \u003c .15) return e;\n        let p = e;\n        for (let i = 0; i \u003c 2; i++) {\n            const ticks = min(16, 1 + max(0, distance(self, p) - 30) * c.hz / speed(type));\n            p = { x: e.x + vx * ticks, y: e.y + vy * ticks };\n        }\n        return clear(e, p, c.radius) && free(p.x, p.y) ? p : e;\n    }\n\n    // Collinear faces share a mirror. Verify each virtual target against the\n    // actual finite walls, including any intervening tanks and the shooter.\n    const mirrors = new Map();\n    function faces(pad) {\n        if (!mirrors.has(pad)) {\n            const xs = new Set(), ys = new Set();\n            for (const w of walls) {\n                xs.add(w.x - pad).add(w.x + w.w + pad);\n                ys.add(w.y - pad).add(w.y + w.h + pad);\n            }\n            mirrors.set(pad, [\n                ...Array.from(xs, x => ({ axis: 'x', at: x })),\n                ...Array.from(ys, y => ({ axis: 'y', at: y }))\n            ]);\n        }\n        return mirrors.get(pad);\n    }\n\n    function reflect(p, face) {\n        const k = face.axis;\n        return { x: p.x, y: p.y, [k]: 2 * face.at - p[k] };\n    }\n\n    function plan(type) {\n        const pad = radius(type), instant = beam(type);\n        const range = instant ? c.laserRange : type === 'scatter' ? 320 : type === 'frag' ? 310 : 610;\n        const planes = faces(pad);\n        let best = null, cost = Infinity;\n        for (const e of enemies) {\n            const d = distance(self, e);\n            if (d > range && !clear(self, e, pad)) continue;\n            function consider(image, banks, at) {\n                const length = distance(self, image);\n                if (banks && (length > range || length \u003c 50)) return;\n                const angle = bearing(self, image);\n                const score = abs(wrap(angle - self.angle)) * 87 + banks * 28 + length * (instant ? .09 : .63);\n                if (score >= cost) return;\n                const targets = enemies.map(p => p === e ? at : p);\n                const shot = inspect(self, angle, type, targets);\n                if (shot.unsafe || shot.blocked || shot.hit !== at || shot.banks !== banks || shot.travel > length + 1) return;\n                best = { angle, enemy: e, at };\n                cost = score;\n            }\n            const aim = lead(e, type);\n            consider(aim, 0, aim);\n            if (aim !== e && !best) consider(e, 0, e);\n            if (type === 'laser' || d > range || d * .63 + 28 >= cost && !instant) continue;\n            for (const f of planes) {\n                const k = f.axis;\n                if ((self[k] - f.at) * (e[k] - f.at) \u003c= 0) continue;\n                const image = reflect(e, f);\n                consider(image, 1, e);\n            }\n            if (type === 'homing' || type === 'scatter' || (!instant && cost \u003c d * .63 + 56)) continue;\n            for (const second of planes) {\n                if (abs(second.at - e[second.axis]) > range) continue;\n                const image = reflect(e, second);\n                for (const first of planes) {\n                    const k = first.axis;\n                    if (first === second || (self[k] - first.at) * (image[k] - first.at) \u003c= 0) continue;\n                    if (k === second.axis && (first.at - second.at) * (e[k] - second.at) \u003c= 0) continue;\n                    const delta = 2 * first.at - image[k] - self[k];\n                    if (abs(delta) > range || (!instant && abs(delta) * .63 + 56 >= cost)) continue;\n                    consider(reflect(image, first), 2, e);\n                }\n            }\n        }\n        return best;\n    }\n\n    function attack(o, pose, aim, route) {\n        const burst = detonate(o, true);\n        if (burst !== null) return burst;\n        if (self.cooldown > 1 || self.chainLeft) return false;\n        const type = weapon(), angle = pose.angle;\n        const targets = aim ? enemies.map(e => e === aim.enemy ? aim.at : e) : enemies;\n        const shot = inspect(pose, angle, type, targets);\n        if (shot.blocked || shot.unsafe) return false;\n        if (type === 'scatter') {\n            let close = shot.travel \u003c 320;\n            for (const i of [-2, -1, 1, 2]) {\n                const side = inspect(pose, angle + i * c.scatterSpread, type, targets);\n                if (side.unsafe) return false;\n                if (side.travel \u003c 280) close = true;\n            }\n            return close;\n        }\n        if (type === 'frag' && shot.travel > 310) return false;\n        if (shot.hit && shot.banks \u003c= 2) return true;\n        if (type === 'homing' && !aim && distance(self, enemies[0]) \u003c 350) {\n            const ahead = ray(pose.x, pose.y, cos(angle), sin(angle), radius(type), 140);\n            return ahead.length > 95 && abs(route.error) \u003c .22 &&\n                abs(wrap(bearing(pose, enemies[0]) - angle)) \u003c 1.25;\n        }\n        return false;\n    }\n\n    // Project once per observation, then reuse the same time slices for each move.\n    function forecast(o, horizon) {\n        const field = Array.from({ length: horizon + 1 }, () => []);\n        // Compare the swept segment to the tank *after* this tick's movement.\n        function sweep(t, x, y, dx, dy, length, pad) {\n            const r = c.radius + pad;\n            const reach = c.speed * t / c.hz + r + 26 + length;\n            if (abs(x - self.x) \u003c= reach && abs(y - self.y) \u003c= reach)\n                field[t].push({ x, y, dx, dy, length, r, weight: 1 });\n        }\n        function mark(t, x, y, r, weight = 1) {\n            const reach = c.speed * t / c.hz + r + 26;\n            if (abs(x - self.x) \u003c= reach && abs(y - self.y) \u003c= reach)\n                field[t].push({ x, y, dx: 0, dy: 0, length: 0, r, weight });\n        }\n        for (const b of o.bullets) {\n            const pad = radius(b.type), step = speed(b.type) / c.hz;\n            const end = min(horizon, b.ttl - 1);\n            if (end \u003c 1 || distance(b, self) > end * (step + c.speed / c.hz) + 48) continue;\n            if (b.type === 'homing') {\n                let x = b.x, y = b.y, angle = atan2(b.vy, b.vx), count = b.bounces;\n                const targets = [self, ...enemies].filter(e => e.id !== b.owner);\n                for (let t = 1; t \u003c= end; t++) {\n                    if (targets.length && b.age + t - 1 >= 9) {\n                        let nearest = targets[0];\n                        for (const p of targets)\n                            if (hypot(p.x - x, p.y - y) \u003c hypot(nearest.x - x, nearest.y - y)) nearest = p;\n                        const delta = wrap(atan2(nearest.y - y, nearest.x - x) - angle);\n                        const rate = c.homingTurn / c.hz;\n                        angle += clamp(delta / rate) * rate;\n                    }\n                    let dx = cos(angle), dy = sin(angle);\n                    const wall = ray(x, y, dx, dy, pad, step);\n                    x += dx * wall.length;\n                    y += dy * wall.length;\n                    if (wall.flipX || wall.flipY) {\n                        if (++count > c.maxBounces) break;\n                        if (wall.flipX) dx = -dx;\n                        if (wall.flipY) dy = -dy;\n                        angle = atan2(dy, dx);\n                        x += dx * (step - wall.length + .001);\n                        y += dy * (step - wall.length + .001);\n                    }\n                    if (count || b.owner !== self.id) mark(t, x, y, c.radius + pad);\n                }\n                continue;\n            }\n            const count = (c[b.type + 'Bounces'] ?? c.maxBounces) - b.bounces;\n            trace(b, atan2(b.vy, b.vx), pad, step * end, count,\n                (x, y, dx, dy, length, total, bounce) => {\n                    if (!bounce && !b.bounces && b.owner === self.id && b.type !== 'shrapnel') return;\n                    const first = max(1, floor(total / step) + 1);\n                    for (let t = first; t \u003c= end; t++) {\n                        const start = max(0, (t - 1) * step - total);\n                        if (start >= length) break;\n                        const stop = min(length, t * step - total);\n                        sweep(t, x + dx * start, y + dy * start, dx, dy, stop - start, pad);\n                        if (b.type === 'frag' && b.owner !== self.id && b.age + t >= c.fragArmTicks)\n                            mark(t, x + dx * stop, y + dy * stop, 48, .16);\n                    }\n                });\n        }\n        const lines = [];\n        for (const e of enemies) {\n            if (!e.chainLeft && !beam(e.skill)) continue;\n            const chain = e.chainLeft || e.skill === 'chain';\n            const due = e.chainLeft ? e.chainAt - o.tick + 1 : max(1, e.cooldown);\n            if (due > horizon) continue;\n            trace(e, e.angle, 1, c.laserRange, chain ? c.chainBounces : 0,\n                (x, y, dx, dy, length, total) => {\n                    if (!total && length \u003c c.radius + 7) return true;\n                    lines.push({ x, y, dx, dy, length, due });\n                });\n        }\n        return { field, lines };\n    }\n\n    function danger(threats, p, t) {\n        let risk = 0;\n        for (const b of threats.field[t]) {\n            const u = p.x - b.x, v = p.y - b.y;\n            const along = max(0, min(b.length, u * b.dx + v * b.dy));\n            const gap = hypot(u - along * b.dx, v - along * b.dy) - b.r;\n            if (gap >= 17) continue;\n            const hit = t \u003c= c.decisionEvery ? 10000 : t \u003c= 6 ? 1000 : 290;\n            risk += b.weight * (17 - gap + (gap \u003c .3 ? hit : 0));\n        }\n        for (const line of threats.lines) {\n            if (t \u003c line.due) continue;\n            const u = p.x - line.x, v = p.y - line.y;\n            const along = max(0, min(line.length, u * line.dx + v * line.dy));\n            const d = hypot(u - along * line.dx, v - along * line.dy);\n            risk += max(0, 30 - d) * 2;\n        }\n        return risk / (1 + .024 * t * t);\n    }\n\n    function maneuver(o, aim, route) {\n        const horizon = 21, threats = forecast(o, horizon);\n        const target = aim ? aim.enemy : enemies[0], d = distance(self, target);\n        const duel = aim && (beam(weapon()) || !route.pickup || d \u003c 265);\n        const error = duel ? wrap(aim.angle - self.angle) : route.error;\n        const rate = c.turn / c.hz;\n        const steer = clamp(error / (rate * c.decisionEvery));\n        const turns = new Set([steer, -1, 1, 0]);\n        if (duel && abs(error) \u003c rate && self.cooldown \u003c= 1) turns.add(error / rate);\n        const incoming = abs(wrap(bearing(target, self) - target.angle)) \u003c .34;\n        let best = -Infinity, move;\n        for (const turn of turns) {\n            for (const throttle of [1, -1, 0]) {\n                let p = self, pose, risk = 0;\n                for (let t = 1; t \u003c= horizon; t++) {\n                    p = drive(p, throttle, t \u003c= 6 ? turn : 0);\n                    if (t === 1) pose = p;\n                    risk += danger(threats, p, t);\n                }\n                const angleLoss = abs(wrap(error - turn * rate * c.decisionEvery));\n                const gain = distance(self, route.point) - distance(p, route.point);\n                let score = -risk - (duel ? 69 : 44) * angleLoss;\n                if (duel) {\n                    const range = distance(p, target);\n                    const preferred = incoming ? 150 : 67;\n                    score += .32 * (abs(d - preferred) - abs(range - preferred));\n                    if (incoming) {\n                        const offset = abs((p.x - target.x) * sin(target.angle) - (p.y - target.y) * cos(target.angle));\n                        score += min(36, offset) * .58;\n                    }\n                } else {\n                    score += gain * .45;\n                    if (abs(route.error) > 1 && throttle !== 0) score -= 10;\n                }\n                const fire = attack(o, pose, aim, route);\n                if (fire) score += beam(weapon()) ? 220 : 34;\n                if (self.chainLeft && self.chainAt === o.tick) {\n                    const pulse = inspect(pose, pose.angle, 'chain', enemies);\n                    if (pulse.unsafe) score -= 1500;\n                    else if (pulse.hit) score += 260;\n                }\n                if (score > best) {\n                    best = score;\n                    move = { throttle, turn, fire };\n                }\n            }\n        }\n        return action(move.throttle, move.turn, move.fire);\n    }\n\n    return { step(o) {\n        observe(o);\n        if (!enemies.length) return {};\n        const aim = plan(weapon());\n        previous = enemies;\n        const route = navigate(o, aim ? aim.enemy : enemies[0], !!aim);\n        return maneuver(o, aim, route);\n    } };\n}\n"};</script>
 <script>'use strict';
 
-function createEffects(ctx, engine, colors, skillColors) {
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let active = [];
+function createInterpolator(engine) {
+  let tanks = [], bullets = new Map();
+  function blend(before, after, alpha) {
+    return {
+      ...after,
+      x: before.x + (after.x - before.x) * alpha,
+      y: before.y + (after.y - before.y) * alpha
+    };
+  }
+  return {
+    capture(state) {
+      tanks = state.tanks.map(({ x, y, angle }) => ({ x, y, angle }));
+      // The engine keeps surviving bullet objects even when array indices change.
+      bullets.clear();
+      for (const b of state.bullets) bullets.set(b, { x: b.x, y: b.y, bounces: b.bounces });
+    },
+    previousTanks() { return tanks; },
+    clear() { tanks = []; bullets.clear(); },
+    sample(state, alpha) {
+      if (!tanks.length || alpha >= 1) return state;
+      return {
+        ...state,
+        tanks: state.tanks.map(t => {
+          const prev = tanks[t.id];
+          if (!t.alive || !prev) return t;
+          const pose = blend(prev, t, alpha);
+          pose.angle = prev.angle + engine.angle(t.angle - prev.angle) * alpha;
+          return pose;
+        }),
+        bullets: state.bullets.map(b => {
+          const prev = bullets.get(b);
+          return prev && b.bounces === prev.bounces ? blend(prev, b, alpha) : b;
+        })
+      };
+    }
+  };
+}
 
-  function capture(state) {
+function createEffects(ctx, engine, colors, skillColors) {
+  const motion = globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const tau = 2 * Math.PI, { C, clamp } = engine;
+  const tracks = [], recoil = [];
+  let active = [], time = 0, cursor = 0, shakeUntil = 0;
+  const wave = period => motion?.matches ? 0 : Math.sin(time * tau / period);
+
+  function circle(x, y, r, fill, stroke, width = 1) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, tau);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  }
+  function line(points) {
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+    ctx.stroke();
+  }
+  function normal(state, e) {
+    let nearest = Infinity, heading = 0;
+    for (const w of state.walls) {
+      const dx = e.x - clamp(e.x, w.x, w.x + w.w), dy = e.y - clamp(e.y, w.y, w.y + w.h);
+      if (dx * dx + dy * dy < nearest) {
+        nearest = dx * dx + dy * dy;
+        heading = Math.atan2(dy, dx);
+      }
+    }
+    return heading;
+  }
+  function particles(state, e, reduced) {
+    const rand = engine.rng(state.seed ^ Math.imul(state.tick, 2654435761) ^ (e.target ?? e.owner ?? 0) ^ active.length);
+    const wreck = e.type === 'eliminated', large = wreck || e.type === 'frag';
+    const count = large ? (reduced ? 6 : wreck ? 36 : 22) : 6;
+    const palette = wreck ? [colors[e.target], '#202428', '#f48432', '#ffbd50']
+      : e.type === 'frag' ? ['#c9421a', '#f26a22', '#ffb94b'] : ['#ed9027', '#ffbc48', '#b96018'];
+    const heading = e.type === 'bounce' ? normal(state, e) : e.angle;
+    const bits = Array.from({ length: count }, (_, i) => {
+      const angle = large ? (i + rand()) * tau / count : heading + (rand() - .5) * 2.25;
+      const distance = large ? 23 + rand() * 46 : 6 + rand() * 12;
+      return {
+        dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance,
+        spin: rand() * 10 - 5, angle, size: large ? 1.4 + rand() * 2.3 : .65 + rand() * .45,
+        life: .52 + rand() * .48, shard: !large || i < 10, color: palette[i % palette.length]
+      };
+    });
+    return { ...e, bits, large, age: 0, life: large ? (reduced ? 230 : wreck ? 700 : 430) : 135 };
+  }
+  function capture(state, previous = []) {
+    const reduced = motion?.matches;
+    if (!reduced && state.tick % 2 === 0) {
+      for (const t of state.tanks) {
+        const p = previous[t.id];
+        if (!p || !t.alive || (p.x === t.x && p.y === t.y)) continue;
+        tracks[cursor] = { ...p, born: time };
+        cursor = (cursor + 1) % 192;
+      }
+    }
     for (const e of state.events) {
       if (e.type === 'laser') {
-        active.push({ ...e, age: 0, life: 230 });
-      } else if (e.type === 'eliminated') {
-        const rand = engine.rng(state.seed ^ Math.imul(state.tick, 2654435761) ^ e.target);
-        const bits = Array.from({ length: reduced ? 6 : 26 }, (_, i) => {
-          const angle = (i + rand()) * 2.4, distance = 22 + rand() * 40;
-          return {
-            dx: Math.cos(angle) * distance, dy: Math.sin(angle) * distance,
-            spin: rand() * 10 - 5, angle, size: 1.4 + rand() * 2.2,
-            life: 0.52 + rand() * 0.48, shard: i < 7,
-            color: [colors[e.target], '#202428', '#f48432', '#ffbd50'][i % 4]
-          };
-        });
-        active.push({ ...e, bits, age: 0, life: reduced ? 230 : 700 });
+        active.push({ ...e, age: 0, life: reduced ? 110 : 230 });
+      } else if (e.type === 'eliminated' || e.type === 'frag') {
+        active.push(particles(state, e, reduced));
+        if (!reduced && e.type === 'eliminated') shakeUntil = time + 145;
+      } else if (!reduced && (e.type === 'fire' || e.type === 'bounce')) {
+        if (e.type === 'fire') recoil[e.owner] = time + 125;
+        if (active.length < 96) active.push(particles(state, e, false));
       }
     }
   }
@@ -728,30 +932,25 @@ function createEffects(ctx, engine, colors, skillColors) {
     for (const seg of segments) ctx.lineTo(seg.x2, seg.y2);
     ctx.stroke();
     if (dashed) {
-      for (const seg of segments) {
-        ctx.beginPath();
-        ctx.arc(seg.x2, seg.y2, 2.6, 0, 2 * Math.PI);
-        ctx.fill();
-      }
+      for (const seg of segments) circle(seg.x2, seg.y2, 2.6, ctx.strokeStyle);
     }
     ctx.restore();
   }
 
   function burst(e, p) {
+    const reduced = motion?.matches;
     ctx.save();
     ctx.translate(e.x, e.y);
     if (p < .48 && !reduced) {
       const q = p / .48;
       ctx.globalAlpha = 1 - q;
-      ctx.strokeStyle = '#ef8738';
-      ctx.lineWidth = 4 - 3 * q;
-      ctx.beginPath();
-      ctx.arc(0, 0, 8 + 38 * (1 - (1 - q) ** 2), 0, 2 * Math.PI);
-      ctx.stroke();
-      ctx.fillStyle = '#ffc449';
-      ctx.beginPath();
-      ctx.arc(0, 0, 17 * (1 - q), 0, 2 * Math.PI);
-      ctx.fill();
+      if (e.large) {
+        circle(0, 0, 8 + 40 * (1 - (1 - q) ** 2), null, '#eb7231', 4 - 3 * q);
+        circle(0, 0, 18 * (1 - q), '#ffc449');
+      } else if (e.type === 'fire') {
+        circle(0, 0, 7 * (1 - q), '#ffa637');
+        circle(0, 0, 4 * (1 - q), '#fff7d1');
+      }
     }
     for (const bit of e.bits) {
       const u = p / bit.life;
@@ -759,25 +958,187 @@ function createEffects(ctx, engine, colors, skillColors) {
       const travel = (reduced ? .25 : 1) * (1 - (1 - u) ** 3);
       const size = bit.size * (1 - u * .7);
       ctx.save();
-      ctx.translate(bit.dx * travel, bit.dy * travel + (reduced ? 0 : 10 * u * u));
+      ctx.translate(bit.dx * travel, bit.dy * travel + (reduced || !e.large ? 0 : 10 * u * u));
       ctx.globalAlpha = 1 - u * u;
-      ctx.fillStyle = bit.color;
       if (bit.shard) {
-        ctx.rotate(bit.angle + bit.spin * u);
-        ctx.fillRect(-size * 1.7, -size, size * 3.4, size * 2);
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, size, 0, 2 * Math.PI);
-        ctx.fill();
-      }
+        ctx.fillStyle = bit.color;
+        ctx.rotate(bit.angle + (e.large ? bit.spin * u : 0));
+        ctx.fillRect(-size * 1.8, -size, size * 3.6, size * 2);
+      } else circle(0, 0, size, bit.color);
       ctx.restore();
     }
     ctx.restore();
   }
 
+  function ground(state) {
+    ctx.save();
+    if (!motion?.matches) {
+      ctx.fillStyle = '#181818';
+      for (const mark of tracks) {
+        const age = time - mark.born;
+        if (age > 2500) continue;
+        ctx.save();
+        ctx.translate(mark.x, mark.y);
+        ctx.rotate(mark.angle);
+        ctx.globalAlpha = .105 * (1 - age / 2500);
+        ctx.fillRect(-2, -12, 4, 3);
+        ctx.fillRect(-2, 9, 4, 3);
+        ctx.restore();
+      }
+    }
+    for (const t of state.tanks) {
+      if (t.alive) continue;
+      for (let i = 0; i < 10; i++) {
+        const r = 3 + i * 1.8;
+        circle(t.x + r * Math.cos(i * 2.4), t.y + r * Math.sin(i * 2.4), 16 - i, '#1917150c');
+      }
+    }
+    ctx.restore();
+  }
+
+  function icon(type, color) {
+    ctx.strokeStyle = color;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.lineWidth = 2;
+    if (type === 'laser') {
+      line([-6, 6, 6, -6]);
+      line([1, -6, 6, -6, 6, -1]);
+    } else if (type === 'chain') {
+      for (const y of [-4, 0, 4]) line([-6, y + 1, 0, y - 2, 6, y + 1]);
+    } else if (type === 'homing') {
+      circle(0, 0, 5, null, color, 1.8);
+      line([0, -7, 0, -4]);
+      line([0, 7, 0, 4]);
+      line([-7, 0, -4, 0]);
+      line([7, 0, 4, 0]);
+      circle(0, 0, 1.7, color);
+    } else if (type === 'scatter') {
+      for (const x of [-6, 0, 6]) {
+        line([x * .25, 5, x * .67, 0]);
+        circle(x, x ? -4 : -6, 1.7, color);
+      }
+    } else {
+      circle(0, 0, 3, color);
+      for (let i = 0; i < 8; i++) {
+        const x = Math.cos(i * tau / 8), y = Math.sin(i * tau / 8);
+        line([x * 5.5, y * 5.5, x * 7.5, y * 7.5]);
+      }
+    }
+  }
+  function pickup(p) {
+    const color = skillColors[p.type];
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.globalAlpha = .14 + .04 * wave(1650);
+    circle(0, 0, 17 + 1.4 * wave(1650), color);
+    ctx.globalAlpha = 1;
+    circle(0, 0, C.pickupRadius, '#fff', color, 2.3);
+    icon(p.type, color);
+    ctx.restore();
+  }
+  function bullet(b) {
+    const color = skillColors[b.type] || (b.type === 'shrapnel' ? skillColors.frag : '#171717');
+    const radius = C[b.type + 'Radius'] || C.bulletRadius;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    if (b.ttl < 36 && !motion?.matches) ctx.globalAlpha = .78 + .22 * wave(300);
+    if (b.type === 'homing') {
+      ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ed9a2880';
+      line([-18, 0, 0, 0]);
+      ctx.strokeStyle = '#ed9a28';
+      ctx.lineWidth = 1.6;
+      line([-10, 0, 0, 0]);
+      for (const y of [-1, 1]) line([2, y * 7, 6, y * 7, 6, y * 3]);
+    } else if (b.type === 'scatter' || b.type === 'shrapnel') {
+      ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = b.type === 'scatter' ? '#257dc055' : '#e3592766';
+      line([-10, 0, 0, 0]);
+    } else if (b.type === 'frag') {
+      const armed = b.age >= C.fragArmTicks;
+      circle(0, 0, 9.5 + 1.6 * wave(armed ? 260 : 550), null, armed ? '#e35927cc' : '#ec59296e', armed ? 2 : 1.4);
+    }
+    circle(0, 0, radius, color, b.type === 'frag' ? '#292220' : null, 1.5);
+    if (b.type === 'frag' || b.type === 'homing') circle(-1, -1, 1.65, '#fff5dd');
+    else if (b.type === 'shell') circle(-1.1, -1.1, 1.1, '#ffffff80');
+    ctx.restore();
+  }
+  function tank(t) {
+    const color = colors[t.id], ink = '#181818';
+    const skill = t.chainLeft ? 'chain' : t.skill;
+    const kick = motion?.matches ? 0 : 4 * Math.max(0, (recoil[t.id] || 0) - time) / 125;
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    circle(1, 3, 16, '#15151216');
+    ctx.rotate(t.angle);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = color;
+    ctx.fillRect(-14, -11, 28, 22);
+    ctx.strokeRect(-14, -11, 28, 22);
+    ctx.fillStyle = '#ffffff61';
+    ctx.fillRect(-12, -8, 24, 2);
+    ctx.fillStyle = '#00000030';
+    ctx.fillRect(-12, 6, 24, 2);
+    for (const y of [-13, 9]) {
+      ctx.fillStyle = ink;
+      ctx.fillRect(-15, y, 30, 4);
+      ctx.fillStyle = '#ffffff38';
+      for (let x = -13; x < 15; x += 5) ctx.fillRect(x, y, 2, 3);
+    }
+    ctx.fillStyle = skill ? skillColors[skill] : color;
+    if (skill === 'scatter') {
+      ctx.beginPath();
+      ctx.moveTo(0, -3.5);
+      ctx.lineTo(15 - kick, -3.5);
+      ctx.lineTo(22 - kick, -6);
+      ctx.lineTo(22 - kick, 6);
+      ctx.lineTo(15 - kick, 3.5);
+      ctx.lineTo(0, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (skill === 'frag') {
+      ctx.fillRect(0, -4.8, 20 - kick, 9.6);
+      ctx.strokeRect(0, -4.8, 20 - kick, 9.6);
+      ctx.fillStyle = '#241f1d';
+      ctx.fillRect(14 - kick, -3.8, 2.5, 7.6);
+    } else {
+      ctx.fillRect(0, -3.5, 22 - kick, 7);
+      ctx.strokeRect(0, -3.5, 22 - kick, 7);
+      if (skill === 'homing') {
+        ctx.fillStyle = ink;
+        ctx.fillRect(12 - kick, -5.5, 5, 2);
+        ctx.fillRect(12 - kick, 3.5, 5, 2);
+      } else if (skill) {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(14 - kick, -1.5, 6, 3);
+      }
+    }
+    circle(0, 0, skill ? 9 : 7, '#fff', ink, 2);
+    if (skill) {
+      ctx.rotate(-t.angle);
+      icon(skill, skillColors[skill]);
+    } else {
+      circle(0, 0, 3.5, color);
+      circle(-1, -1, 1.25, '#ffffffa8');
+    }
+    ctx.restore();
+  }
   return {
-    capture,
-    clear() { active = []; },
+    capture, ground, pickup, bullet, tank,
+    clear() {
+      active = [];
+      recoil.length = tracks.length = 0;
+      time = cursor = shakeUntil = 0;
+    },
+    shake() {
+      if (motion?.matches || time >= shakeUntil) return;
+      const offset = 2 * (shakeUntil - time) / 145;
+      ctx.translate(offset * Math.cos(time * .13), offset * Math.sin(time * .18));
+    },
     guides(state) {
       if (state.done) return;
       for (const t of state.tanks) {
@@ -785,10 +1146,11 @@ function createEffects(ctx, engine, colors, skillColors) {
       }
     },
     advance(ms) {
-      if (!active.length) return false;
+      time += ms;
+      const fading = active.length || tracks.some(t => time - t.born < 2500 + ms);
       for (const e of active) e.age += ms;
-      active = active.filter(e => e.age < e.life);
-      return true;
+      if (active.length) active = active.filter(e => e.age < e.life);
+      return !!fading;
     },
     draw() {
       for (const e of active) {
@@ -799,16 +1161,152 @@ function createEffects(ctx, engine, colors, skillColors) {
     }
   };
 }
+
+if (typeof module === 'object') module.exports = { createInterpolator, createEffects };
+</script>
+<script>'use strict';
+
+function createSound(env = globalThis) {
+    let context, master, noise, muted = false, voices = 0;
+    const last = new Map();
+
+    function unlock() {
+        const Audio = env.AudioContext || env.webkitAudioContext;
+        if (muted || !Audio) return;
+        try {
+            if (!context) {
+                context = new Audio();
+                master = context.createGain();
+                master.gain.value = .28;
+                master.connect(context.destination);
+                noise = context.createBuffer(1, Math.ceil(context.sampleRate * .35), context.sampleRate);
+                const data = noise.getChannelData(0);
+                let seed = 17;
+                for (let i = 0; i < data.length; i++) {
+                    seed = Math.imul(seed, 1664525) + 1013904223 | 0;
+                    data[i] = seed / 2147483648;
+                }
+            }
+            if (context.state === 'suspended') context.resume().catch(() => {});
+        } catch {
+            context = null;
+        }
+    }
+
+    function toggle() {
+        muted = !muted;
+        if (!muted) unlock();
+        if (context) master.gain.setTargetAtTime(muted ? 0 : .28, context.currentTime, .008);
+        return muted;
+    }
+
+    function play(events, done, winner) {
+        if (muted || context?.state !== 'running') return;
+        const now = context.currentTime;
+        function ready(key, interval) {
+            if (now - last.get(key) < interval) return false;
+            last.set(key, now);
+            return true;
+        }
+        // Reserve voices for eliminations and the result even during a dense volley.
+        let limit = 14;
+        function note(from, to, duration, level, wave = 'sine', delay = 0) {
+            if (voices >= limit) return;
+            const start = now + delay, end = start + duration;
+            const gain = context.createGain();
+            gain.gain.setValueAtTime(0, start);
+            gain.gain.linearRampToValueAtTime(level, start + .004);
+            gain.gain.exponentialRampToValueAtTime(.0001, end);
+            gain.connect(master);
+            let source;
+            if (wave === 'noise') {
+                source = context.createBufferSource();
+                source.buffer = noise;
+                const filter = context.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(from, start);
+                filter.frequency.exponentialRampToValueAtTime(to, end);
+                source.connect(filter).connect(gain);
+            } else {
+                source = context.createOscillator();
+                source.type = wave;
+                source.frequency.setValueAtTime(from, start);
+                source.frequency.exponentialRampToValueAtTime(to, end);
+                source.connect(gain);
+            }
+            voices++;
+            source.onended = () => voices--;
+            source.start(start);
+            source.stop(end);
+        }
+        for (const e of events) {
+            if (e.type === 'fire' && ready(e.weapon, .035)) {
+                switch (e.weapon) {
+                case 'chain':
+                case 'laser':
+                    note(e.weapon === 'chain' ? 960 : 1250, 230, .14, .24, 'triangle');
+                    note(480, 150, .11, .17);
+                    break;
+                case 'scatter':
+                    note(280, 95, .13, .36, 'triangle');
+                    note(4100, 650, .16, .38, 'noise');
+                    note(2300, 500, .09, .23, 'noise', .024);
+                    break;
+                case 'homing':
+                    note(340, 720, .14, .25, 'triangle');
+                    note(1200, 420, .13, .22, 'noise');
+                    break;
+                case 'frag':
+                    note(125, 40, .24, .65);
+                    note(430, 95, .1, .17, 'triangle');
+                    break;
+                default:
+                    note(185, 48, .16, .52);
+                    note(1850, 360, .095, .29, 'noise');
+                }
+            } else if (e.type === 'frag' && ready('burst', .05)) {
+                note(240, 50, .22, .55, 'triangle');
+                note(3600, 280, .23, .54, 'noise');
+            } else if (e.type === 'bounce' && ready('bounce', .055)) {
+                const pitch = ({ frag: 240, scatter: 680, shrapnel: 760, homing: 510 })[e.bulletType] || 420;
+                note(pitch, pitch * .58, .068, .14, 'triangle');
+            } else if (e.type === 'pickup' && ready('pickup', .06)) {
+                note(660, 660, .12, .18);
+                note(990, 990, .16, .19, 'sine', .068);
+            }
+        }
+        limit = 20;
+        if (events.some(e => e.type === 'eliminated') && ready('out', .07)) {
+            note(145, 30, .44, .75);
+            note(1900, 140, .34, .65, 'noise');
+        }
+        if (done) {
+            const chord = winner === null ? [293.66, 440] : [329.63, 415.3, 493.88];
+            chord.forEach((hz, i) => note(hz, hz, .51, .16, 'sine', .16 + .044 * i));
+        }
+    }
+    return { unlock, toggle, play };
+}
+
+if (typeof module === 'object') module.exports = { createSound };
 </script>
 <script>'use strict';
 const $ = id => document.getElementById(id), canvas = $('arena'), ctx = canvas.getContext('2d'), A = Arena, C = A.C, colors = ['#16836b', '#8850be', '#287ac7', '#d67824'];
 const bots = new Map(Object.entries(BUILTINS));
 const keys = new Set();
+const fireTaps = new Set();
+const singleKeys = { up: ['w', 'arrowup'], down: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'], fire: [' '] };
+const dualKeys = [
+    { up: ['w'], down: ['s'], left: ['a'], right: ['d'], fire: [' ', 'q'] },
+    { up: ['arrowup'], down: ['arrowdown'], left: ['arrowleft'], right: ['arrowright'], fire: ['enter', '/'] }
+];
+let bindings = [], replayIndex = null;
 const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 1024;
 let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
-let mouseDown = false, fireTap = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'rookie'], faults = [];
-const inSeries = () => !replay && $('mode').value === 'endless';
-const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie' }[k] || k);
+let mouseDown = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
+const inSeries = () => !replay && $('mode').value !== 'single';
+const champion = () => $('mode').value === 'first5' && wins.some(n => n >= 5);
+const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie', viper: 'Viper' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
     old.forEach((x, i) => choices[i] = x);
@@ -837,9 +1335,9 @@ function renderSlots() {
 function selected() {
     return [...document.querySelectorAll('.slot select')].map(x => x.value);
 }
-function makeBot(k, seed, i) {
+function makeBot(k, seed, i, controls) {
     if (k === 'human')
-        return { step: human };
+        return { step: () => human(controls) };
     let source = bots.get(k);
     if (!source)
         throw Error('Unknown bot');
@@ -850,14 +1348,19 @@ function makeBot(k, seed, i) {
         throw Error('Missing createBot().step()');
     return b;
 }
-function human() {
-    const tap = fireTap;
-    fireTap = false;
-    return { turn: (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0), throttle: (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0), fire: tap || keys.has(' ') || mouseDown };
+function human(controls) {
+    const down = names => names.some(key => keys.has(key));
+    return {
+        turn: down(controls.right) - down(controls.left),
+        throttle: down(controls.up) - down(controls.down),
+        fire: fireTaps.delete(controls) || down(controls.fire) || (controls === singleKeys && mouseDown)
+    };
 }
-const skillNames = { laser: '激光炮', chain: '连环激光炮', homing: '追踪炮弹' };
-const skillColors = { laser: '#e34d62', chain: '#9a44d3', homing: '#ed9a28' };
+const skillNames = { laser: '激光炮', chain: '连环激光炮', homing: '追踪炮弹', scatter: '扇形霰弹', frag: '爆裂弹' };
+const skillColors = { laser: '#e34d62', chain: '#9a44d3', homing: '#dd8818', scatter: '#257dc0', frag: '#e35927' };
 const effects = createEffects(ctx, A, colors, skillColors);
+const interpolation = createInterpolator(A);
+const sound = createSound(window);
 function freshSeed() {
     let n = new Uint32Array(1);
     crypto.getRandomValues(n);
@@ -868,7 +1371,29 @@ function resetSeries() {
     wins = selected().map(() => 0);
     safeSetup();
 }
-function setup(rep = null) {
+function configurePlayers(ks) {
+    const humanSeats = ks.flatMap((k, i) => k === 'human' ? [i] : []);
+    const count = humanSeats.length;
+    bindings = count === 1 ? [singleKeys] : count === 2 ? dualKeys : [];
+    $('soloKeys').hidden = count !== 1;
+    $('duoKeys').hidden = count !== 2;
+    $('watchKeys').hidden = count !== 0;
+    const names = ks.map(label), controls = [];
+    if (!replay) {
+        const seats = [...document.querySelectorAll('.slot select')];
+        seats.forEach((seat, i) => {
+            const player = humanSeats.indexOf(i);
+            if (player >= 0) {
+                controls[i] = bindings[player];
+                if (count === 2) names[i] = `玩家 ${player + 1}`;
+            }
+            if (seat.options) seat.options[0].text = player >= 0 ? names[i] : '玩家';
+        });
+    }
+    if (count > 2) throw Error('本地最多支持 2 个玩家席位');
+    return { names, controls };
+}
+function setup(rep = null, index = null) {
     nextRoundAt = null;
     running = false;
     started = false;
@@ -877,20 +1402,19 @@ function setup(rep = null) {
     frames = [];
     logs = [];
     effects.clear();
-    keys.clear();
-    mouseDown = fireTap = false;
+    interpolation.clear();
+    clearInput();
     replay = rep;
-    let ks = selected(), seed = Number($('seed').value) >>> 0, maxTicks = +$('seconds').value * C.hz;
-    if (!rep && ks.filter(x => x === 'human').length > 1)
-        throw Error('当前仅支持一个本地人类席位');
-    let names = rep ? rep.players : ks.map(label);
-    if (rep) {
-        seed = rep.seed;
-        maxTicks = rep.maxTicks;
-    }
+    replayIndex = index;
+    $('replayProgress').hidden = !rep;
+    const ks = rep ? [] : selected();
+    const players = configurePlayers(ks);
+    const names = rep ? rep.players : players.names;
+    const seed = rep ? rep.seed : Number($('seed').value) >>> 0;
+    const maxTicks = rep ? rep.maxTicks : +$('seconds').value * C.hz;
     initial = { version: A.VERSION, seed, maxTicks, players: names };
     state = A.create({ seed, players: names, maxTicks });
-    controllers = rep ? [] : ks.map((k, i) => makeBot(k, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
+    controllers = ks.map((k, i) => makeBot(k, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i, players.controls[i]));
     faults = names.map(() => 0);
     $('winner').textContent = '';
     $('status').textContent = '准备开始';
@@ -900,9 +1424,9 @@ function setup(rep = null) {
     draw();
     updateScores();
 }
-function safeSetup(rep = null) {
+function safeSetup(rep = null, index = null) {
     try {
-        setup(rep);
+        setup(rep, index);
         $('step').disabled = false;
         $('save').disabled = false;
         return true;
@@ -941,8 +1465,10 @@ function tick() {
             frames?.push(actions.map(A.clean));
         }
     }
+    interpolation.capture(state);
     A.step(state, actions);
-    effects.capture(state);
+    effects.capture(state, interpolation.previousTanks());
+    sound.play(state.events, state.done, state.winner);
     for (let e of state.events) {
         if (e.type === 'pickup')
             log(`${state.tanks[e.target].name} 拾取 ${skillNames[e.skill]}`);
@@ -955,15 +1481,24 @@ function tick() {
             roundsPlayed++;
             if (state.winner !== null)
                 wins[state.winner]++;
-            if (running)
+            if (running && !champion())
                 nextRoundAt = last + roundDelay;
         }
         running = false;
-        let w = state.winner === null ? '平局' : `${state.tanks[state.winner].name} 获胜`;
-        $('winner').textContent = w;
-        $('status').textContent = nextRoundAt === null ? '比赛结束' : `${w}，即将开始下一局`;
-        log(w);
+        showResult();
     }
+}
+function resultText() {
+    if (state.winner === null) return '平局';
+    const name = state.tanks[state.winner].name;
+    return inSeries() && champion() ? `${name} 获胜 · 总冠军` : `${name} 获胜`;
+}
+function showResult() {
+    const result = resultText();
+    $('winner').textContent = result;
+    $('status').textContent = nextRoundAt !== null ? `${result}，即将开始下一局`
+        : inSeries() && champion() ? '系列赛结束' : '比赛结束';
+    log(result);
 }
 function log(s) {
     logs.push(s);
@@ -977,77 +1512,121 @@ function caption(text, x, y) {
     ctx.strokeText(text, x, y, 100);
     ctx.fillText(text, x, y, 100);
 }
-function draw() {
-    if (!state)
-        return;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, C.width, C.height);
-    ctx.fillStyle = '#181818';
-    for (let w of state.walls)
-        ctx.fillRect(w.x, w.y, w.w, w.h);
-    effects.guides(state);
-    for (let p of state.pickups) {
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.fillStyle = skillColors[p.type];
-        ctx.globalAlpha = .15;
+function resultCard() {
+    const series = inSeries(), champ = series && champion();
+    const width = series ? Math.max(352, 136 * state.tanks.length) : 292;
+    const height = series ? (champ ? 124 : 112) : 68, x = (C.width - width) / 2;
+    const dead = state.tanks.filter(t => !t.alive && Math.abs(t.x - C.width / 2) < width / 2 + 65);
+    const y = [64, 22, (C.height - height) / 2, C.height - height - 22]
+        .find(top => dead.every(t => t.y < top - 65 || t.y > top + height + 65)) ?? 64;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(255,255,252,.96)';
+    ctx.strokeStyle = '#343430';
+    ctx.lineWidth = 1.25;
+    if (ctx.roundRect) {
         ctx.beginPath();
-        ctx.arc(0, 0, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fff';
-        ctx.strokeStyle = skillColors[p.type];
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.roundRect(0, 0, width, height, 8);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = skillColors[p.type];
-        ctx.font = 'bold 14px system-ui';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(p.type === 'laser' ? 'ϟ' : p.type === 'chain' ? '≋' : '↗', 0, 0);
-        ctx.restore();
+    } else {
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeRect(0, 0, width, height);
     }
-    for (let b of state.bullets) {
-        ctx.fillStyle = b.type === 'homing' ? '#e68b23' : '#171717';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.type === 'homing' ? 5 : 4, 0, Math.PI * 2);
-        ctx.fill();
-        if (b.type === 'homing') {
-            ctx.strokeStyle = '#ed9a28';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(b.x, b.y);
-            ctx.lineTo(b.x - b.vx * .045, b.y - b.vy * .045);
-            ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 24px system-ui';
+    ctx.fillStyle = '#181818';
+    ctx.fillText(resultText(), width / 2, 31, width - 36);
+    if (series) {
+        ctx.fillStyle = '#e5e4dd';
+        ctx.fillRect(16, 52, width - 32, 1);
+        const cell = (width - 24) / state.tanks.length;
+        for (const t of state.tanks) {
+            const cx = 12 + cell * (t.id + .5);
+            if (t.id > 0) {
+                ctx.fillStyle = '#e5e4dd';
+                ctx.fillRect(12 + cell * t.id, 60, 1, 34);
+            }
+            ctx.font = '600 12px system-ui';
+            ctx.fillStyle = colors[t.id];
+            ctx.fillText(t.name, cx, 67, cell - 16);
+            ctx.font = '700 18px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.fillStyle = '#181818';
+            ctx.fillText(String(wins[t.id]), cx, 87);
+        }
+        if (champ) {
+            ctx.font = '500 11px system-ui';
+            ctx.fillStyle = '#5b5b55';
+            ctx.fillText('按 R 或点击「开始比赛」开始新系列赛', width / 2, height - 13);
         }
     }
-    for (let t of state.tanks) {
-        if (!t.alive)
-            continue;
-        let c = colors[t.id];
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        ctx.rotate(t.angle);
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#181818';
-        ctx.fillStyle = c;
-        ctx.fillRect(-14, -11, 28, 22);
-        ctx.strokeRect(-14, -11, 28, 22);
-        ctx.fillStyle = '#181818';
-        ctx.fillRect(-15, -13, 30, 4);
-        ctx.fillRect(-15, 9, 30, 4);
-        ctx.fillStyle = '#fff';
+    if (nextRoundAt !== null) {
+        ctx.fillStyle = '#deded8';
+        ctx.fillRect(16, height - 9, width - 32, 3);
+        ctx.fillStyle = '#343430';
+        ctx.fillRect(16, height - 9, (width - 32) * A.clamp((nextRoundAt - last) / roundDelay, 0, 1), 3);
+    }
+    ctx.restore();
+}
+function drawGrid() {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(24,24,27,.035)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = C.cell; x < C.width; x += C.cell) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, C.height);
+    }
+    for (let y = C.cell; y < C.height; y += C.cell) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(C.width, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+}
+function drawSpawnBeacons(view) {
+    if (replay || !started || view.done || view.tick >= 24) return;
+    const ks = selected(), p = view.tick / 24;
+    ctx.save();
+    for (const t of view.tanks) {
+        if (!t.alive || ks[t.id] !== 'human') continue;
+        ctx.strokeStyle = colors[t.id];
+        ctx.globalAlpha = (1 - p) * .65;
+        ctx.lineWidth = 2.5 - p * 1.5;
         ctx.beginPath();
-        ctx.arc(0, 0, 7, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(t.x, t.y, 19 + p * 22, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = c;
-        ctx.fillRect(0, -3.5, 22, 7);
-        ctx.strokeRect(0, -3.5, 22, 7);
-        ctx.restore();
-        ctx.fillStyle = c;
+    }
+    ctx.restore();
+}
+function draw(alpha = 1) {
+    if (!state) return;
+    const dpr = ctx.setTransform ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const width = Math.round(C.width * dpr), height = Math.round(C.height * dpr);
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+        ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
+    }
+    const view = interpolation.sample(state, alpha);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, C.width, C.height);
+    ctx.save();
+    effects.shake();
+    drawGrid();
+    effects.ground(view);
+    ctx.fillStyle = '#181818';
+    for (const w of view.walls)
+        ctx.fillRect(w.x, w.y, w.w, w.h);
+    effects.guides(view);
+    for (const p of view.pickups) effects.pickup(p);
+    for (const b of view.bullets) effects.bullet(b);
+    drawSpawnBeacons(view);
+    for (const t of view.tanks) {
+        if (!t.alive) continue;
+        effects.tank(t);
+        ctx.fillStyle = colors[t.id];
         ctx.font = '600 12px system-ui';
         ctx.textAlign = 'center';
         caption(t.name.split(' ·')[0], Math.min(C.width - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
@@ -1058,8 +1637,16 @@ function draw() {
         }
     }
     effects.draw();
+    ctx.restore();
+    if (state.done) resultCard();
 }
+window.addEventListener('resize', () => draw());
 function updateScores() {
+    if (replay) {
+        $('seek').max = replay.frames.length;
+        $('seek').value = state.done ? replay.frames.length : Math.floor(state.tick / C.decisionEvery);
+        $('replayTime').textContent = `${replayTime(state.tick)} / ${replayTime(replayIndex.total)}`;
+    }
     const seconds = state.maxTicks === 0 ? Math.floor(state.tick / C.hz) : Math.ceil((state.maxTicks - state.tick) / C.hz);
     $('clock').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     $('round').hidden = !inSeries();
@@ -1107,15 +1694,19 @@ function loop(now) {
             tick();
             acc -= 1000 / C.hz;
         }
-        draw();
+        draw(running ? A.clamp(acc / (1000 / C.hz), 0, 1) : 1);
         if (n)
             updateScores();
     }
-    else if (fading)
+    else if (fading || nextRoundAt !== null)
         draw();
     requestAnimationFrame(loop);
 }
 function start() {
+    if (champion()) {
+        wins.fill(0);
+        roundsPlayed = 0;
+    }
     if (!$('lockSeed').checked)
         freshSeed();
     const speed = $('speed').value;
@@ -1135,13 +1726,17 @@ function cancelNextRound() {
     nextRoundAt = null;
     $('status').textContent = '连战已暂停';
     $('pause').textContent = '继续';
+    draw();
 }
 function pause() {
     cancelNextRound();
     if (!running)
         return;
     running = false;
-    fireTap = false;
+    clearInput();
+    interpolation.clear();
+    acc = 0;
+    draw();
     $('pause').textContent = '继续';
     $('status').textContent = '已暂停';
 }
@@ -1152,7 +1747,7 @@ $('pause').onclick = () => {
     if (!started)
         return;
     if (state.done) {
-        if (inSeries())
+        if (inSeries() && !champion())
             start();
         return;
     }
@@ -1167,8 +1762,10 @@ $('step').onclick = () => {
         return;
     started = true;
     running = false;
+    acc = 0;
     $('pause').textContent = '继续';
     tick();
+    interpolation.clear();
     draw();
     updateScores();
     if (!state.done)
@@ -1190,27 +1787,49 @@ $('seed').onchange = () => {
     safeSetup();
 };
 $('mode').onchange = $('seconds').onchange = resetSeries;
+function clearInput() {
+    keys.clear();
+    fireTaps.clear();
+    mouseDown = false;
+}
+function toggleSound() {
+    const muted = sound.toggle();
+    $('mute').setAttribute('aria-pressed', String(muted));
+    $('soundLabel').textContent = muted ? '音效关' : '音效开';
+    if (running) canvas.focus({ preventScroll: true });
+}
+$('mute').onclick = toggleSound;
+window.addEventListener('pointerdown', sound.unlock);
 window.addEventListener('keydown', e => {
-    let k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k) && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement.tagName)) {
+    sound.unlock();
+    const focus = document.activeElement.tagName;
+    if (e.altKey || e.ctrlKey || e.metaKey || $('guide').open || ['INPUT', 'SELECT', 'TEXTAREA'].includes(focus))
+        return;
+    const k = e.key.toLowerCase();
+    const shortcut = { p: $('pause').onclick, r: start, m: toggleSound }[k];
+    if (shortcut) {
+        if (!e.repeat) shortcut();
+        e.preventDefault();
+        return;
+    }
+    if (focus === 'BUTTON') return;
+    for (const controls of bindings) {
+        if (!Object.values(controls).some(names => names.includes(k))) continue;
         keys.add(k);
-        if (k === ' ' && !e.repeat && running)
-            fireTap = true;
+        if (controls.fire.includes(k) && !e.repeat && running)
+            fireTaps.add(controls);
         e.preventDefault();
     }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => {
-    keys.clear();
-    mouseDown = fireTap = false;
-});
+window.addEventListener('blur', clearInput);
 canvas.onpointerleave = () => {
     mouseDown = false;
 };
 canvas.onpointerdown = e => {
     if (e.button === 0) {
-        mouseDown = true;
-        fireTap = running;
+        mouseDown = bindings[0] === singleKeys;
+        if (mouseDown && running) fireTaps.add(singleKeys);
         canvas.focus({ preventScroll: true });
     }
 };
@@ -1236,7 +1855,7 @@ $('botfile').onchange = async (e) => {
         if (f.size > 131072)
             throw Error('文件超过 128 KiB');
         let name = f.name.replace(/\.js$/i, '');
-        if (['human', 'scout', 'orbit', 'rookie'].includes(name))
+        if (name === 'human' || Object.hasOwn(BUILTINS, name))
             name += '-custom';
         let source = await f.text();
         new Function('Math', 'Date', `"use strict";\n${source}\nif(typeof createBot!=="function")throw Error("Missing createBot");`);
@@ -1272,6 +1891,55 @@ $('load').onclick = () => {
     pause();
     $('replayfile').click();
 };
+const checkpointInterval = 100;
+function replayTime(tick) {
+    const tenths = Math.floor(tick * 10 / C.hz);
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(Math.floor(tenths / 600))}:${pad(Math.floor(tenths / 10) % 60)}.${tenths % 10}`;
+}
+function checkpoint(s) {
+    // Walls and spawn centers are immutable; tanks, bullets and pickups can be mutated across ticks.
+    return {
+        ...s,
+        tanks: s.tanks.map(t => ({ ...t })),
+        bullets: s.bullets.map(b => ({ ...b })),
+        pickups: s.pickups.map(p => ({ ...p }))
+    };
+}
+function stepFrame(s, frame) {
+    for (let i = 0; i < C.decisionEvery && !s.done; i++) A.step(s, frame);
+}
+function indexReplay(r) {
+    const check = A.create(r), checkpoints = [];
+    for (const [i, frame] of r.frames.entries()) {
+        if (check.done) throw Error('回放包含多余帧');
+        if (i % checkpointInterval === 0) checkpoints.push(checkpoint(check));
+        stepFrame(check, frame);
+    }
+    if (!check.done) throw Error('回放缺少决策帧');
+    return { total: check.tick, checkpoints };
+}
+$('seek').oninput = () => {
+    if (!replay) return;
+    running = false;
+    acc = 0;
+    interpolation.clear();
+    effects.clear();
+    const target = A.clamp(Math.round(+$('seek').value), 0, replay.frames.length);
+    const index = Math.min(Math.floor(target / checkpointInterval), replayIndex.checkpoints.length - 1);
+    state = checkpoint(replayIndex.checkpoints[index]);
+    for (let i = index * checkpointInterval; i < target; i++) stepFrame(state, replay.frames[i]);
+    logs = [];
+    $('log').textContent = $('winner').textContent = '';
+    $('status').textContent = '回放已暂停';
+    $('pause').textContent = '继续';
+    if (state.done) {
+        lastReplay = replay;
+        showResult();
+    }
+    draw();
+    updateScores();
+};
 $('replayfile').onchange = async (e) => {
     pause();
     try {
@@ -1290,13 +1958,8 @@ $('replayfile').onchange = async (e) => {
         if (!Array.isArray(r.frames) || r.frames.length > limit
             || r.frames.some(a => !Array.isArray(a) || a.length !== r.players.length))
             throw Error('回放格式不正确');
-        const check = A.create(r);
-        for (const frame of r.frames) {
-            if (check.done) throw Error('回放包含多余帧');
-            for (let i = 0; i < C.decisionEvery && !check.done; i++) A.step(check, frame);
-        }
-        if (!check.done) throw Error('回放缺少决策帧');
-        if (safeSetup(r)) {
+        const index = indexReplay(r);
+        if (safeSetup(r, index)) {
             if (!$('lockSeed').checked)
                 $('seed').value = r.seed;
             running = true;

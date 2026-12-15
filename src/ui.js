@@ -2,11 +2,19 @@
 const $ = id => document.getElementById(id), canvas = $('arena'), ctx = canvas.getContext('2d'), A = Arena, C = A.C, colors = ['#16836b', '#8850be', '#287ac7', '#d67824'];
 const bots = new Map(Object.entries(BUILTINS));
 const keys = new Set();
+const fireTaps = new Set();
+const singleKeys = { up: ['w', 'arrowup'], down: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'], fire: [' '] };
+const dualKeys = [
+    { up: ['w'], down: ['s'], left: ['a'], right: ['d'], fire: [' ', 'q'] },
+    { up: ['arrowup'], down: ['arrowdown'], left: ['arrowleft'], right: ['arrowright'], fire: ['enter', '/'] }
+];
+let bindings = [], replayIndex = null;
 const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 1024;
 let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
-let mouseDown = false, fireTap = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'rookie'], faults = [];
-const inSeries = () => !replay && $('mode').value === 'endless';
-const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie' }[k] || k);
+let mouseDown = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
+const inSeries = () => !replay && $('mode').value !== 'single';
+const champion = () => $('mode').value === 'first5' && wins.some(n => n >= 5);
+const label = k => ({ human: '玩家', scout: 'Scout', orbit: 'Orbit', rookie: 'Rookie', viper: 'Viper' }[k] || k);
 function renderSlots() {
     let old = [...document.querySelectorAll('.slot select')].map(x => x.value);
     old.forEach((x, i) => choices[i] = x);
@@ -35,9 +43,9 @@ function renderSlots() {
 function selected() {
     return [...document.querySelectorAll('.slot select')].map(x => x.value);
 }
-function makeBot(k, seed, i) {
+function makeBot(k, seed, i, controls) {
     if (k === 'human')
-        return { step: human };
+        return { step: () => human(controls) };
     let source = bots.get(k);
     if (!source)
         throw Error('Unknown bot');
@@ -48,14 +56,19 @@ function makeBot(k, seed, i) {
         throw Error('Missing createBot().step()');
     return b;
 }
-function human() {
-    const tap = fireTap;
-    fireTap = false;
-    return { turn: (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0), throttle: (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0), fire: tap || keys.has(' ') || mouseDown };
+function human(controls) {
+    const down = names => names.some(key => keys.has(key));
+    return {
+        turn: down(controls.right) - down(controls.left),
+        throttle: down(controls.up) - down(controls.down),
+        fire: fireTaps.delete(controls) || down(controls.fire) || (controls === singleKeys && mouseDown)
+    };
 }
-const skillNames = { laser: '激光炮', chain: '连环激光炮', homing: '追踪炮弹' };
-const skillColors = { laser: '#e34d62', chain: '#9a44d3', homing: '#ed9a28' };
+const skillNames = { laser: '激光炮', chain: '连环激光炮', homing: '追踪炮弹', scatter: '扇形霰弹', frag: '爆裂弹' };
+const skillColors = { laser: '#e34d62', chain: '#9a44d3', homing: '#dd8818', scatter: '#257dc0', frag: '#e35927' };
 const effects = createEffects(ctx, A, colors, skillColors);
+const interpolation = createInterpolator(A);
+const sound = createSound(window);
 function freshSeed() {
     let n = new Uint32Array(1);
     crypto.getRandomValues(n);
@@ -66,7 +79,29 @@ function resetSeries() {
     wins = selected().map(() => 0);
     safeSetup();
 }
-function setup(rep = null) {
+function configurePlayers(ks) {
+    const humanSeats = ks.flatMap((k, i) => k === 'human' ? [i] : []);
+    const count = humanSeats.length;
+    bindings = count === 1 ? [singleKeys] : count === 2 ? dualKeys : [];
+    $('soloKeys').hidden = count !== 1;
+    $('duoKeys').hidden = count !== 2;
+    $('watchKeys').hidden = count !== 0;
+    const names = ks.map(label), controls = [];
+    if (!replay) {
+        const seats = [...document.querySelectorAll('.slot select')];
+        seats.forEach((seat, i) => {
+            const player = humanSeats.indexOf(i);
+            if (player >= 0) {
+                controls[i] = bindings[player];
+                if (count === 2) names[i] = `玩家 ${player + 1}`;
+            }
+            if (seat.options) seat.options[0].text = player >= 0 ? names[i] : '玩家';
+        });
+    }
+    if (count > 2) throw Error('本地最多支持 2 个玩家席位');
+    return { names, controls };
+}
+function setup(rep = null, index = null) {
     nextRoundAt = null;
     running = false;
     started = false;
@@ -75,20 +110,19 @@ function setup(rep = null) {
     frames = [];
     logs = [];
     effects.clear();
-    keys.clear();
-    mouseDown = fireTap = false;
+    interpolation.clear();
+    clearInput();
     replay = rep;
-    let ks = selected(), seed = Number($('seed').value) >>> 0, maxTicks = +$('seconds').value * C.hz;
-    if (!rep && ks.filter(x => x === 'human').length > 1)
-        throw Error('当前仅支持一个本地人类席位');
-    let names = rep ? rep.players : ks.map(label);
-    if (rep) {
-        seed = rep.seed;
-        maxTicks = rep.maxTicks;
-    }
+    replayIndex = index;
+    $('replayProgress').hidden = !rep;
+    const ks = rep ? [] : selected();
+    const players = configurePlayers(ks);
+    const names = rep ? rep.players : players.names;
+    const seed = rep ? rep.seed : Number($('seed').value) >>> 0;
+    const maxTicks = rep ? rep.maxTicks : +$('seconds').value * C.hz;
     initial = { version: A.VERSION, seed, maxTicks, players: names };
     state = A.create({ seed, players: names, maxTicks });
-    controllers = rep ? [] : ks.map((k, i) => makeBot(k, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
+    controllers = ks.map((k, i) => makeBot(k, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i, players.controls[i]));
     faults = names.map(() => 0);
     $('winner').textContent = '';
     $('status').textContent = '准备开始';
@@ -98,9 +132,9 @@ function setup(rep = null) {
     draw();
     updateScores();
 }
-function safeSetup(rep = null) {
+function safeSetup(rep = null, index = null) {
     try {
-        setup(rep);
+        setup(rep, index);
         $('step').disabled = false;
         $('save').disabled = false;
         return true;
@@ -139,8 +173,10 @@ function tick() {
             frames?.push(actions.map(A.clean));
         }
     }
+    interpolation.capture(state);
     A.step(state, actions);
-    effects.capture(state);
+    effects.capture(state, interpolation.previousTanks());
+    sound.play(state.events, state.done, state.winner);
     for (let e of state.events) {
         if (e.type === 'pickup')
             log(`${state.tanks[e.target].name} 拾取 ${skillNames[e.skill]}`);
@@ -153,15 +189,24 @@ function tick() {
             roundsPlayed++;
             if (state.winner !== null)
                 wins[state.winner]++;
-            if (running)
+            if (running && !champion())
                 nextRoundAt = last + roundDelay;
         }
         running = false;
-        let w = state.winner === null ? '平局' : `${state.tanks[state.winner].name} 获胜`;
-        $('winner').textContent = w;
-        $('status').textContent = nextRoundAt === null ? '比赛结束' : `${w}，即将开始下一局`;
-        log(w);
+        showResult();
     }
+}
+function resultText() {
+    if (state.winner === null) return '平局';
+    const name = state.tanks[state.winner].name;
+    return inSeries() && champion() ? `${name} 获胜 · 总冠军` : `${name} 获胜`;
+}
+function showResult() {
+    const result = resultText();
+    $('winner').textContent = result;
+    $('status').textContent = nextRoundAt !== null ? `${result}，即将开始下一局`
+        : inSeries() && champion() ? '系列赛结束' : '比赛结束';
+    log(result);
 }
 function log(s) {
     logs.push(s);
@@ -175,77 +220,121 @@ function caption(text, x, y) {
     ctx.strokeText(text, x, y, 100);
     ctx.fillText(text, x, y, 100);
 }
-function draw() {
-    if (!state)
-        return;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, C.width, C.height);
-    ctx.fillStyle = '#181818';
-    for (let w of state.walls)
-        ctx.fillRect(w.x, w.y, w.w, w.h);
-    effects.guides(state);
-    for (let p of state.pickups) {
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.fillStyle = skillColors[p.type];
-        ctx.globalAlpha = .15;
+function resultCard() {
+    const series = inSeries(), champ = series && champion();
+    const width = series ? Math.max(352, 136 * state.tanks.length) : 292;
+    const height = series ? (champ ? 124 : 112) : 68, x = (C.width - width) / 2;
+    const dead = state.tanks.filter(t => !t.alive && Math.abs(t.x - C.width / 2) < width / 2 + 65);
+    const y = [64, 22, (C.height - height) / 2, C.height - height - 22]
+        .find(top => dead.every(t => t.y < top - 65 || t.y > top + height + 65)) ?? 64;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(255,255,252,.96)';
+    ctx.strokeStyle = '#343430';
+    ctx.lineWidth = 1.25;
+    if (ctx.roundRect) {
         ctx.beginPath();
-        ctx.arc(0, 0, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fff';
-        ctx.strokeStyle = skillColors[p.type];
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.roundRect(0, 0, width, height, 8);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = skillColors[p.type];
-        ctx.font = 'bold 14px system-ui';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(p.type === 'laser' ? 'ϟ' : p.type === 'chain' ? '≋' : '↗', 0, 0);
-        ctx.restore();
+    } else {
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeRect(0, 0, width, height);
     }
-    for (let b of state.bullets) {
-        ctx.fillStyle = b.type === 'homing' ? '#e68b23' : '#171717';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.type === 'homing' ? 5 : 4, 0, Math.PI * 2);
-        ctx.fill();
-        if (b.type === 'homing') {
-            ctx.strokeStyle = '#ed9a28';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(b.x, b.y);
-            ctx.lineTo(b.x - b.vx * .045, b.y - b.vy * .045);
-            ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 24px system-ui';
+    ctx.fillStyle = '#181818';
+    ctx.fillText(resultText(), width / 2, 31, width - 36);
+    if (series) {
+        ctx.fillStyle = '#e5e4dd';
+        ctx.fillRect(16, 52, width - 32, 1);
+        const cell = (width - 24) / state.tanks.length;
+        for (const t of state.tanks) {
+            const cx = 12 + cell * (t.id + .5);
+            if (t.id > 0) {
+                ctx.fillStyle = '#e5e4dd';
+                ctx.fillRect(12 + cell * t.id, 60, 1, 34);
+            }
+            ctx.font = '600 12px system-ui';
+            ctx.fillStyle = colors[t.id];
+            ctx.fillText(t.name, cx, 67, cell - 16);
+            ctx.font = '700 18px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.fillStyle = '#181818';
+            ctx.fillText(String(wins[t.id]), cx, 87);
+        }
+        if (champ) {
+            ctx.font = '500 11px system-ui';
+            ctx.fillStyle = '#5b5b55';
+            ctx.fillText('按 R 或点击「开始比赛」开始新系列赛', width / 2, height - 13);
         }
     }
-    for (let t of state.tanks) {
-        if (!t.alive)
-            continue;
-        let c = colors[t.id];
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        ctx.rotate(t.angle);
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#181818';
-        ctx.fillStyle = c;
-        ctx.fillRect(-14, -11, 28, 22);
-        ctx.strokeRect(-14, -11, 28, 22);
-        ctx.fillStyle = '#181818';
-        ctx.fillRect(-15, -13, 30, 4);
-        ctx.fillRect(-15, 9, 30, 4);
-        ctx.fillStyle = '#fff';
+    if (nextRoundAt !== null) {
+        ctx.fillStyle = '#deded8';
+        ctx.fillRect(16, height - 9, width - 32, 3);
+        ctx.fillStyle = '#343430';
+        ctx.fillRect(16, height - 9, (width - 32) * A.clamp((nextRoundAt - last) / roundDelay, 0, 1), 3);
+    }
+    ctx.restore();
+}
+function drawGrid() {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(24,24,27,.035)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = C.cell; x < C.width; x += C.cell) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, C.height);
+    }
+    for (let y = C.cell; y < C.height; y += C.cell) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(C.width, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+}
+function drawSpawnBeacons(view) {
+    if (replay || !started || view.done || view.tick >= 24) return;
+    const ks = selected(), p = view.tick / 24;
+    ctx.save();
+    for (const t of view.tanks) {
+        if (!t.alive || ks[t.id] !== 'human') continue;
+        ctx.strokeStyle = colors[t.id];
+        ctx.globalAlpha = (1 - p) * .65;
+        ctx.lineWidth = 2.5 - p * 1.5;
         ctx.beginPath();
-        ctx.arc(0, 0, 7, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(t.x, t.y, 19 + p * 22, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = c;
-        ctx.fillRect(0, -3.5, 22, 7);
-        ctx.strokeRect(0, -3.5, 22, 7);
-        ctx.restore();
-        ctx.fillStyle = c;
+    }
+    ctx.restore();
+}
+function draw(alpha = 1) {
+    if (!state) return;
+    const dpr = ctx.setTransform ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const width = Math.round(C.width * dpr), height = Math.round(C.height * dpr);
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+        ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
+    }
+    const view = interpolation.sample(state, alpha);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, C.width, C.height);
+    ctx.save();
+    effects.shake();
+    drawGrid();
+    effects.ground(view);
+    ctx.fillStyle = '#181818';
+    for (const w of view.walls)
+        ctx.fillRect(w.x, w.y, w.w, w.h);
+    effects.guides(view);
+    for (const p of view.pickups) effects.pickup(p);
+    for (const b of view.bullets) effects.bullet(b);
+    drawSpawnBeacons(view);
+    for (const t of view.tanks) {
+        if (!t.alive) continue;
+        effects.tank(t);
+        ctx.fillStyle = colors[t.id];
         ctx.font = '600 12px system-ui';
         ctx.textAlign = 'center';
         caption(t.name.split(' ·')[0], Math.min(C.width - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
@@ -256,8 +345,16 @@ function draw() {
         }
     }
     effects.draw();
+    ctx.restore();
+    if (state.done) resultCard();
 }
+window.addEventListener('resize', () => draw());
 function updateScores() {
+    if (replay) {
+        $('seek').max = replay.frames.length;
+        $('seek').value = state.done ? replay.frames.length : Math.floor(state.tick / C.decisionEvery);
+        $('replayTime').textContent = `${replayTime(state.tick)} / ${replayTime(replayIndex.total)}`;
+    }
     const seconds = state.maxTicks === 0 ? Math.floor(state.tick / C.hz) : Math.ceil((state.maxTicks - state.tick) / C.hz);
     $('clock').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
     $('round').hidden = !inSeries();
@@ -305,15 +402,19 @@ function loop(now) {
             tick();
             acc -= 1000 / C.hz;
         }
-        draw();
+        draw(running ? A.clamp(acc / (1000 / C.hz), 0, 1) : 1);
         if (n)
             updateScores();
     }
-    else if (fading)
+    else if (fading || nextRoundAt !== null)
         draw();
     requestAnimationFrame(loop);
 }
 function start() {
+    if (champion()) {
+        wins.fill(0);
+        roundsPlayed = 0;
+    }
     if (!$('lockSeed').checked)
         freshSeed();
     const speed = $('speed').value;
@@ -333,13 +434,17 @@ function cancelNextRound() {
     nextRoundAt = null;
     $('status').textContent = '连战已暂停';
     $('pause').textContent = '继续';
+    draw();
 }
 function pause() {
     cancelNextRound();
     if (!running)
         return;
     running = false;
-    fireTap = false;
+    clearInput();
+    interpolation.clear();
+    acc = 0;
+    draw();
     $('pause').textContent = '继续';
     $('status').textContent = '已暂停';
 }
@@ -350,7 +455,7 @@ $('pause').onclick = () => {
     if (!started)
         return;
     if (state.done) {
-        if (inSeries())
+        if (inSeries() && !champion())
             start();
         return;
     }
@@ -365,8 +470,10 @@ $('step').onclick = () => {
         return;
     started = true;
     running = false;
+    acc = 0;
     $('pause').textContent = '继续';
     tick();
+    interpolation.clear();
     draw();
     updateScores();
     if (!state.done)
@@ -388,27 +495,49 @@ $('seed').onchange = () => {
     safeSetup();
 };
 $('mode').onchange = $('seconds').onchange = resetSeries;
+function clearInput() {
+    keys.clear();
+    fireTaps.clear();
+    mouseDown = false;
+}
+function toggleSound() {
+    const muted = sound.toggle();
+    $('mute').setAttribute('aria-pressed', String(muted));
+    $('soundLabel').textContent = muted ? '音效关' : '音效开';
+    if (running) canvas.focus({ preventScroll: true });
+}
+$('mute').onclick = toggleSound;
+window.addEventListener('pointerdown', sound.unlock);
 window.addEventListener('keydown', e => {
-    let k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k) && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement.tagName)) {
+    sound.unlock();
+    const focus = document.activeElement.tagName;
+    if (e.altKey || e.ctrlKey || e.metaKey || $('guide').open || ['INPUT', 'SELECT', 'TEXTAREA'].includes(focus))
+        return;
+    const k = e.key.toLowerCase();
+    const shortcut = { p: $('pause').onclick, r: start, m: toggleSound }[k];
+    if (shortcut) {
+        if (!e.repeat) shortcut();
+        e.preventDefault();
+        return;
+    }
+    if (focus === 'BUTTON') return;
+    for (const controls of bindings) {
+        if (!Object.values(controls).some(names => names.includes(k))) continue;
         keys.add(k);
-        if (k === ' ' && !e.repeat && running)
-            fireTap = true;
+        if (controls.fire.includes(k) && !e.repeat && running)
+            fireTaps.add(controls);
         e.preventDefault();
     }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => {
-    keys.clear();
-    mouseDown = fireTap = false;
-});
+window.addEventListener('blur', clearInput);
 canvas.onpointerleave = () => {
     mouseDown = false;
 };
 canvas.onpointerdown = e => {
     if (e.button === 0) {
-        mouseDown = true;
-        fireTap = running;
+        mouseDown = bindings[0] === singleKeys;
+        if (mouseDown && running) fireTaps.add(singleKeys);
         canvas.focus({ preventScroll: true });
     }
 };
@@ -434,7 +563,7 @@ $('botfile').onchange = async (e) => {
         if (f.size > 131072)
             throw Error('文件超过 128 KiB');
         let name = f.name.replace(/\.js$/i, '');
-        if (['human', 'scout', 'orbit', 'rookie'].includes(name))
+        if (name === 'human' || Object.hasOwn(BUILTINS, name))
             name += '-custom';
         let source = await f.text();
         new Function('Math', 'Date', `"use strict";\n${source}\nif(typeof createBot!=="function")throw Error("Missing createBot");`);
@@ -470,6 +599,55 @@ $('load').onclick = () => {
     pause();
     $('replayfile').click();
 };
+const checkpointInterval = 100;
+function replayTime(tick) {
+    const tenths = Math.floor(tick * 10 / C.hz);
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(Math.floor(tenths / 600))}:${pad(Math.floor(tenths / 10) % 60)}.${tenths % 10}`;
+}
+function checkpoint(s) {
+    // Walls and spawn centers are immutable; tanks, bullets and pickups can be mutated across ticks.
+    return {
+        ...s,
+        tanks: s.tanks.map(t => ({ ...t })),
+        bullets: s.bullets.map(b => ({ ...b })),
+        pickups: s.pickups.map(p => ({ ...p }))
+    };
+}
+function stepFrame(s, frame) {
+    for (let i = 0; i < C.decisionEvery && !s.done; i++) A.step(s, frame);
+}
+function indexReplay(r) {
+    const check = A.create(r), checkpoints = [];
+    for (const [i, frame] of r.frames.entries()) {
+        if (check.done) throw Error('回放包含多余帧');
+        if (i % checkpointInterval === 0) checkpoints.push(checkpoint(check));
+        stepFrame(check, frame);
+    }
+    if (!check.done) throw Error('回放缺少决策帧');
+    return { total: check.tick, checkpoints };
+}
+$('seek').oninput = () => {
+    if (!replay) return;
+    running = false;
+    acc = 0;
+    interpolation.clear();
+    effects.clear();
+    const target = A.clamp(Math.round(+$('seek').value), 0, replay.frames.length);
+    const index = Math.min(Math.floor(target / checkpointInterval), replayIndex.checkpoints.length - 1);
+    state = checkpoint(replayIndex.checkpoints[index]);
+    for (let i = index * checkpointInterval; i < target; i++) stepFrame(state, replay.frames[i]);
+    logs = [];
+    $('log').textContent = $('winner').textContent = '';
+    $('status').textContent = '回放已暂停';
+    $('pause').textContent = '继续';
+    if (state.done) {
+        lastReplay = replay;
+        showResult();
+    }
+    draw();
+    updateScores();
+};
 $('replayfile').onchange = async (e) => {
     pause();
     try {
@@ -488,13 +666,8 @@ $('replayfile').onchange = async (e) => {
         if (!Array.isArray(r.frames) || r.frames.length > limit
             || r.frames.some(a => !Array.isArray(a) || a.length !== r.players.length))
             throw Error('回放格式不正确');
-        const check = A.create(r);
-        for (const frame of r.frames) {
-            if (check.done) throw Error('回放包含多余帧');
-            for (let i = 0; i < C.decisionEvery && !check.done; i++) A.step(check, frame);
-        }
-        if (!check.done) throw Error('回放缺少决策帧');
-        if (safeSetup(r)) {
+        const index = indexReplay(r);
+        if (safeSetup(r, index)) {
             if (!$('lockSeed').checked)
                 $('seed').value = r.seed;
             running = true;

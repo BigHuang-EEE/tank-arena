@@ -5,7 +5,7 @@
         root.Arena = factory();
 })(globalThis, function () {
     'use strict';
-    const VERSION = 4;
+    const VERSION = 5;
     const C = Object.freeze({
         width: 960,
         height: 600,
@@ -34,9 +34,32 @@
         chainBounces: 2,
         chainInterval: 6,
         homingSpeed: 205,
-        homingTurn: 2.1
+        homingTurn: 2.1,
+        scatterSpeed: 310,
+        scatterRadius: 3,
+        scatterTTL: 105,
+        scatterBounces: 6,
+        scatterCount: 5,
+        scatterSpread: .14,
+        fragSpeed: 155,
+        fragRadius: 6,
+        fragTTL: 60,
+        fragBounces: 10,
+        fragArmTicks: 6,
+        shrapnelSpeed: 300,
+        shrapnelRadius: 3,
+        shrapnelTTL: 75,
+        shrapnelBounces: 5,
+        shrapnelCount: 8
     });
-    const SKILLS = ['laser', 'chain', 'homing'];
+    const SKILLS = ['laser', 'chain', 'homing', 'scatter', 'frag'];
+    const projectiles = {
+        shell: { speed: C.bulletSpeed, radius: C.bulletRadius, ttl: C.bulletTTL, bounces: C.maxBounces },
+        homing: { speed: C.homingSpeed, radius: C.bulletRadius, ttl: C.bulletTTL, bounces: C.maxBounces },
+        scatter: { speed: C.scatterSpeed, radius: C.scatterRadius, ttl: C.scatterTTL, bounces: C.scatterBounces },
+        frag: { speed: C.fragSpeed, radius: C.fragRadius, ttl: C.fragTTL, bounces: C.fragBounces },
+        shrapnel: { speed: C.shrapnelSpeed, radius: C.shrapnelRadius, ttl: C.shrapnelTTL, bounces: C.shrapnelBounces }
+    };
     const TAU = 2 * Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), angle = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     function rng(seed) {
         let s = seed >>> 0;
@@ -237,15 +260,15 @@
             constants: { ...C }
         };
     }
-    function muzzle(s, t, pad) {
-        let x = t.x + Math.cos(t.angle) * (C.radius + 7), y = t.y + Math.sin(t.angle) * (C.radius + 7);
+    function muzzle(s, t, pad, heading = t.angle) {
+        let x = t.x + Math.cos(heading) * (C.radius + 7), y = t.y + Math.sin(heading) * (C.radius + 7);
         return clear(x, y, pad, s.walls) && !s.walls.some(w => segmentRect(t.x, t.y, x, y, w, pad) !== null) ? { x, y } : null;
     }
     function trace(s, b, dx, dy, pad, maxBounce, hit, segments) {
         for (let n = 0; n < 20; n++) {
             let w = wallHit(s, b.x, b.y, dx, dy, pad), limit = w ? w.t : 1.000001, target = null;
             for (let t of s.tanks) {
-                if (!t.alive || (t.id === b.owner && !b.bounces))
+                if (!t.alive || (t.id === b.owner && !b.bounces && b.type !== 'shrapnel'))
                     continue;
                 let h = segmentCircle(b.x, b.y, b.x + dx, b.y + dy, t, C.radius + pad);
                 if (h !== null && h < limit) {
@@ -267,6 +290,8 @@
             if (b.bounces >= maxBounce)
                 return false;
             b.bounces++;
+            if (b.type)
+                s.events.push({ type: 'bounce', x, y, bulletType: b.type });
             let rx = w.nx ? -1 : 1, ry = w.ny ? -1 : 1;
             b.vx *= rx;
             b.vy *= ry;
@@ -291,6 +316,44 @@
         if (!t.alive || (!t.chainLeft && t.skill !== 'laser' && t.skill !== 'chain'))
             return [];
         return laserPath(s, t, !!t.chainLeft || t.skill === 'chain');
+    }
+    function projectile(type, owner, { x, y }, heading) {
+        const { speed, ttl } = projectiles[type];
+        return { x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed,
+            owner, ttl, bounces: 0, type, age: 0 };
+    }
+    function burstOrigin(walls, { x, y }) {
+        // Trace requires a free starting point, including at joins between padded walls.
+        const pad = C.shrapnelRadius + .001;
+        const inside = (px, py, w) => px > w.x - pad && px < w.x + w.w + pad
+            && py > w.y - pad && py < w.y + w.h + pad;
+        const touching = walls.filter(w => inside(x, y, w));
+        if (!touching.length)
+            return { x, y };
+        const xs = [x], ys = [y];
+        for (const w of touching) {
+            xs.push(w.x - pad, w.x + w.w + pad);
+            ys.push(w.y - pad, w.y + w.h + pad);
+        }
+        let best = null, distance = Infinity;
+        for (const px of xs) for (const py of ys) {
+            const d = Math.hypot(px - x, py - y);
+            if (d >= distance || px < pad || py < pad || px > C.width - pad || py > C.height - pad
+                || walls.some(w => inside(px, py, w)))
+                continue;
+            best = { x: px, y: py };
+            distance = d;
+        }
+        return best;
+    }
+    function detonate(s, b, fragments) {
+        const { owner, x, y } = b, heading = Math.atan2(b.vy, b.vx);
+        s.events.push({ type: 'frag', x, y, owner });
+        const origin = burstOrigin(s.walls, b);
+        if (!origin)
+            return;
+        for (let k = 0; k < C.shrapnelCount; k++)
+            fragments.push(projectile('shrapnel', owner, origin, heading + k * TAU / C.shrapnelCount));
     }
     function step(s, actions = []) {
         if (s.done)
@@ -342,25 +405,27 @@
             const segments = laserPath(s, t, chain, hit);
             if (!segments.length)
                 return false;
-            s.events.push({ type: 'laser', x: segments[0].x1, y: segments[0].y1, owner: t.id, segments, chain });
+            const x = segments[0].x1, y = segments[0].y1;
+            s.events.push({ type: 'fire', x, y, angle: t.angle, owner: t.id, weapon: chain ? 'chain' : 'laser' });
+            s.events.push({ type: 'laser', x, y, owner: t.id, segments, chain });
             t.shots++;
             return true;
         }
         function shoot(t, type) {
-            let p = muzzle(s, t, C.bulletRadius);
-            if (!p)
+            const count = type === 'scatter' ? C.scatterCount : 1;
+            let muzzlePoint = null;
+            for (let i = 0; i < count; i++) {
+                const heading = t.angle + (i - (count - 1) / 2) * C.scatterSpread;
+                const p = muzzle(s, t, projectiles[type].radius, heading);
+                if (!p)
+                    continue;
+                s.bullets.push(projectile(type, t.id, p, heading));
+                if (!muzzlePoint || i <= (count - 1) / 2)
+                    muzzlePoint = p;
+            }
+            if (!muzzlePoint)
                 return false;
-            let speed = type === 'homing' ? C.homingSpeed : C.bulletSpeed;
-            s.bullets.push({
-                ...p,
-                vx: Math.cos(t.angle) * speed,
-                vy: Math.sin(t.angle) * speed,
-                owner: t.id,
-                ttl: C.bulletTTL,
-                bounces: 0,
-                type,
-                age: 0
-            });
+            s.events.push({ type: 'fire', ...muzzlePoint, angle: t.angle, owner: t.id, weapon: type });
             t.shots++;
             return true;
         }
@@ -375,7 +440,15 @@
                 t.cooldown = C.cooldown;
                 continue;
             }
-            if (!a.fire || t.cooldown || t.chainLeft)
+            if (!a.fire)
+                continue;
+            const bomb = s.bullets.find(b => b.owner === t.id && b.type === 'frag' && b.age >= C.fragArmTicks);
+            if (bomb) {
+                bomb.ttl = 0;
+                t.cooldown = C.cooldown;
+                continue;
+            }
+            if (t.cooldown || t.chainLeft)
                 continue;
             let type = t.skill || 'shell';
             const chain = type === 'chain';
@@ -389,7 +462,12 @@
                 t.chainAt = s.tick + C.chainInterval;
             }
         }
+        const fragments = [];
         s.bullets = s.bullets.filter(b => {
+            if (b.type === 'frag' && b.ttl <= 1) {
+                detonate(s, b, fragments);
+                return false;
+            }
             if (b.type === 'homing' && b.age >= 9) {
                 let ts = s.tanks.filter(t => t.alive && t.id !== b.owner).sort((a, c) => dist(a, b) - dist(c, b));
                 if (ts.length) {
@@ -401,8 +479,10 @@
             }
             b.age++;
             b.ttl--;
-            return b.ttl > 0 && trace(s, b, b.vx * dt, b.vy * dt, C.bulletRadius, C.maxBounces, hit);
+            const spec = projectiles[b.type];
+            return b.ttl > 0 && trace(s, b, b.vx * dt, b.vy * dt, spec.radius, spec.bounces, hit);
         });
+        s.bullets.push(...fragments);
         for (let t of s.tanks) {
             if (!t.alive || !damage[t.id].length)
                 continue;
