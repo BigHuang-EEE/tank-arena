@@ -98,6 +98,12 @@ function syncSeriesLabel() {
     const n = seriesRounds.length;
     $('saveSeries').textContent = n ? `导出系列赛 (${n})` : '导出系列赛';
 }
+function ruleSummary(s) {
+    const parts = [];
+    if (s?.maxActiveShells) parts.push(`同场≤${s.maxActiveShells}`);
+    if (s?.maxAmmo) parts.push(`携弹 ${s.maxAmmo}`);
+    return parts.join(' · ');
+}
 function recordSeriesRound(s, names, recFrames, modeName) {
     seriesMode = modeName;
     seriesRounds.push({
@@ -105,6 +111,8 @@ function recordSeriesRound(s, names, recFrames, modeName) {
         version: A.VERSION,
         seed: s.seed,
         maxTicks: s.maxTicks,
+        ...(s.maxActiveShells ? { maxActiveShells: s.maxActiveShells } : {}),
+        ...(s.maxAmmo ? { maxAmmo: s.maxAmmo } : {}),
         cols: s.cols,
         rows: s.rows,
         width: s.width,
@@ -174,8 +182,17 @@ function setup(rep = null, index = null) {
     const names = rep ? rep.players : players.names;
     const seed = rep ? rep.seed : Number($('seed').value) >>> 0;
     const maxTicks = rep ? rep.maxTicks : +$('seconds').value * C.hz;
-    initial = { version: A.VERSION, seed, maxTicks, players: names };
-    state = A.create({ seed, players: names, maxTicks });
+    const maxActiveShells = rep ? (rep.maxActiveShells || 0) : +($('maxShells')?.value || 0);
+    const maxAmmo = rep ? (rep.maxAmmo || 0) : +($('maxAmmo')?.value || 0);
+    initial = {
+        version: A.VERSION,
+        seed,
+        maxTicks,
+        ...(maxActiveShells ? { maxActiveShells } : {}),
+        ...(maxAmmo ? { maxAmmo } : {}),
+        players: names
+    };
+    state = A.create({ seed, players: names, maxTicks, maxActiveShells, maxAmmo });
     controllers = ks.map((k, i) => makeBot(k, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i, players.controls[i]));
     faults = names.map(() => 0);
     $('winner').textContent = '';
@@ -425,7 +442,8 @@ function draw(alpha = 1) {
         ctx.fillStyle = colors[t.id];
         ctx.font = '600 12px system-ui';
         ctx.textAlign = 'center';
-        caption(t.name.split(' ·')[0], Math.min(W - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
+        const baseName = t.name.split(' ·')[0];
+        caption(typeof t.ammo === 'number' ? `${baseName} · ${t.ammo}` : baseName, Math.min(W - 55, Math.max(55, t.x)), t.y < 44 ? t.y + 32 : t.y - 23);
         if (t.skill) {
             ctx.fillStyle = skillColors[t.skill];
             ctx.font = 'bold 11px system-ui';
@@ -449,6 +467,11 @@ function updateScores() {
     const curRound = roundsPlayed + (state.done ? 0 : 1);
     $('round').textContent = $('mode').value === 'arena66' ? `第 ${Math.min(66, curRound)}/66 局` : `第 ${curRound} 局`;
     if ($('mapSize')) $('mapSize').textContent = `${state.cols ?? arenaWidth() / C.cell}×${state.rows ?? arenaHeight() / C.cell}`;
+    if ($('ruleTag')) {
+        const tag = ruleSummary(state);
+        $('ruleTag').textContent = tag;
+        $('ruleTag').hidden = !tag;
+    }
     $('scores').replaceChildren();
     for (let t of state.tanks) {
         let el = document.createElement('div');
@@ -459,7 +482,7 @@ function updateScores() {
         name.textContent = t.name;
         name.style.color = colors[t.id];
         let hp = document.createElement('span');
-        hp.textContent = t.alive ? (t.skill ? skillNames[t.skill] : t.chainLeft ? '连环激光发射中' : '存活') : 'OUT';
+        hp.textContent = t.alive ? (t.skill ? skillNames[t.skill] : t.chainLeft ? '连环激光发射中' : t.ammo === 0 ? '弹药耗尽' : '存活') : 'OUT';
         title.append(name);
         if (inSeries()) {
             const count = document.createElement('span');
@@ -473,7 +496,14 @@ function updateScores() {
         bar.style.background = t.alive ? colors[t.id] : '';
         let stat = document.createElement('div');
         stat.className = 'stat';
-        stat.textContent = `得分 ${t.score} · 命中 ${t.hits}/${t.shots} · 击败 ${t.kills}`;
+        let statText = `得分 ${t.score} · 命中 ${t.hits}/${t.shots} · 击败 ${t.kills}`;
+        if (state.maxActiveShells > 0) {
+            const active = state.bullets.filter(b => b.owner === t.id && b.type === 'shell').length;
+            statText += ` · 在场 ${active}/${state.maxActiveShells}`;
+        }
+        if (typeof t.ammo === 'number')
+            statText += ` · 余弹 ${t.ammo}/${state.maxAmmo}`;
+        stat.textContent = statText;
         el.append(title, bar, stat);
         $('scores').append(el);
     }
@@ -486,13 +516,20 @@ function loop(now) {
     if (nextRoundAt !== null && now >= nextRoundAt)
         start();
     else if (running) {
-        acc += dt * +$('speed').value;
+        const speed = +$('speed').value || 1;
+        const stepMs = 1000 / C.hz;
+        // Scale per-frame step budget with speed so 8x/16x/32x keep pace without runaway backlog.
+        const maxSteps = Math.max(16, Math.ceil(speed * 3));
+        acc += dt * speed;
         let n = 0;
-        while (acc >= 1000 / C.hz && n++ < 16 && !state.done) {
+        while (acc >= stepMs && n < maxSteps && !state.done) {
             tick();
-            acc -= 1000 / C.hz;
+            acc -= stepMs;
+            n++;
         }
-        draw(running ? A.clamp(acc / (1000 / C.hz), 0, 1) : 1);
+        if (n >= maxSteps && acc >= stepMs && !state.done)
+            acc = 0;
+        draw(running ? A.clamp(acc / stepMs, 0, 1) : 1);
         if (n)
             updateScores();
     }
@@ -596,6 +633,8 @@ $('seed').onchange = () => {
     safeSetup();
 };
 $('mode').onchange = $('seconds').onchange = resetSeries;
+if ($('maxShells')) $('maxShells').onchange = resetSeries;
+if ($('maxAmmo')) $('maxAmmo').onchange = resetSeries;
 function clearInput() {
     keys.clear();
     fireTaps.clear();
@@ -812,8 +851,10 @@ $('seek').oninput = () => {
 function validateReplayObject(r) {
     if (r?.version !== A.VERSION)
         throw Error(`只支持 v${A.VERSION} 回放，旧回放请用原版本打开`);
+    const validLimit = (v, max) => v === undefined || (Number.isInteger(v) && v >= 0 && v <= max);
     if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 4 || r.players.some(x => typeof x !== 'string')
-        || !Number.isSafeInteger(r.seed) || !Number.isInteger(r.maxTicks) || r.maxTicks < 0 || r.maxTicks > 18000)
+        || !Number.isSafeInteger(r.seed) || !Number.isInteger(r.maxTicks) || r.maxTicks < 0 || r.maxTicks > 18000
+        || !validLimit(r.maxActiveShells, 100) || !validLimit(r.maxAmmo, 1000))
         throw Error('回放格式不正确');
     const limit = r.maxTicks === 0 ? maxReplayFrames : Math.ceil(r.maxTicks / C.decisionEvery);
     if (!Array.isArray(r.frames) || r.frames.length > limit
@@ -897,8 +938,11 @@ $('batch').onclick = async () => {
     }
     pause();
     const seconds = +$('seconds').value;
+    const maxActiveShells = +($('maxShells')?.value || 0);
+    const maxAmmo = +($('maxAmmo')?.value || 0);
     const base = Number($('seed').value), limit = seconds ? seconds * C.hz : C.maxTicks, rounds = batchRoundsCount();
-    const note = seconds ? '' : `不限时配置下，擂台每局限时 ${limit / C.hz} 秒。\n`;
+    const ruleText = ruleSummary({ maxActiveShells, maxAmmo });
+    const note = (seconds ? '' : `不限时配置下，擂台每局限时 ${limit / C.hz} 秒。\n`) + (ruleText ? `弹药规则：${ruleText}。\n` : '');
     batchRunning = true;
     batchStop = false;
     seriesRounds = [];
@@ -910,7 +954,7 @@ $('batch').onclick = async () => {
         for (let k = 0; k < rounds; k++) {
             if (batchStop) break;
             $('batch').textContent = `停止擂台 (${k + 1}/${rounds})`;
-            let seed = (base + Math.floor(k / ks.length)) >>> 0, ids = ks.map((_, i) => (i + k) % ks.length), names = ids.map(i => label(ks[i])), s = A.create({ seed, players: names, maxTicks: limit }), b = ids.map((id, i) => makeBot(ks[id], (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
+            let seed = (base + Math.floor(k / ks.length)) >>> 0, ids = ks.map((_, i) => (i + k) % ks.length), names = ids.map(i => label(ks[i])), s = A.create({ seed, players: names, maxTicks: limit, maxActiveShells, maxAmmo }), b = ids.map((id, i) => makeBot(ks[id], (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
             let ac = [], rec = [];
             while (!s.done) {
                 if (s.tick % C.decisionEvery === 0) {

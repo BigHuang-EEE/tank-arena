@@ -28,6 +28,7 @@
     <div class="topbar">
       <span id="round">第 1 局</span>
       <span id="mapSize" class="map-size"></span>
+      <span id="ruleTag" class="map-size" hidden></span>
       <span id="status" role="status">准备开始</span>
       <span id="clock">00:00</span>
     </div>
@@ -40,7 +41,7 @@
       <button id="step">单步</button>
       <button id="reset">重置地图</button>
       <select id="speed" aria-label="播放速度">
-        <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
+        <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option>
       </select>
       <button id="save">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>
@@ -102,6 +103,18 @@
             <option value="0" selected>不限时</option><option value="60">60 秒</option><option value="90">90 秒</option><option value="120">120 秒</option>
           </select>
         </div>
+        <div>
+          <label for="maxShells">同场弹数</label>
+          <select id="maxShells">
+            <option value="0" selected>不限</option><option value="3">限 3 发</option><option value="5">限 5 发</option><option value="8">限 8 发</option>
+          </select>
+        </div>
+        <div>
+          <label for="maxAmmo">总携弹量</label>
+          <select id="maxAmmo">
+            <option value="0" selected>不限</option><option value="20">限 20 发</option>
+          </select>
+        </div>
       </div>
       <div class="seed-head">
         <label for="seed">地图种子</label>
@@ -136,7 +149,7 @@
   <p>按 P 暂停或继续，R 立即开新局，M 开关音效。在输入框或下拉框中操作时快捷键暂停响应。</p>
   <p>每局由地图种子随机生成不同尺寸与复杂度的连通迷宫，涵盖小型紧凑巷战（5×4 起）到大型复杂迷宫（最大 12×8）。</p>
   <p>默认四方混战、无限连战与不限时。也可切换 66 局擂台、抢 5 胜或单局，或在右侧「AI 擂台」运行多场（默认 66 场）纯 AI 换位评测。不限时配置下，AI 擂台每局限时 90 秒。</p>
-  <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 8–13 秒后出现首个技能球（此后每 12–20 秒尝试刷新），拾取后下一次发射会消耗技能。</p>
+  <p>普通弹每 0.30 秒可发射一次，反弹可能击中自己。右侧可独立启用「同场弹数」（不限 / 3 / 5 / 8 发）与「总携弹量」（不限 / 20 发）规则，两种限制均仅针对普通炮弹，拾取的技能武器不受限制且不消耗携弹量。开局 8–13 秒后出现首个技能球（此后每 12–20 秒尝试刷新），拾取后下一次发射会消耗技能。比赛支持 1× 至 32× 速率播放。</p>
   <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
   <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>

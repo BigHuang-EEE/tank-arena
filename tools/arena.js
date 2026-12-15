@@ -16,16 +16,19 @@ const base = path.join(__dirname, '../bots');
 if (!files.length)
     files.push(path.join(base, 'scout.js'), path.join(base, 'orbit.js'));
 const seed = Number(opts.seed || 1), games = Number(opts.games || 6), maxTicks = Math.round(Number(opts.seconds || 90) * C.hz);
-if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(games) || games < 1 || games > 1000 || !Number.isSafeInteger(maxTicks) || maxTicks < 30 || maxTicks > 18000)
+const maxActiveShells = Number(opts['max-shells'] || 0), maxAmmo = Number(opts['max-ammo'] || 0);
+if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(games) || games < 1 || games > 1000 || !Number.isSafeInteger(maxTicks) || maxTicks < 30 || maxTicks > 18000
+    || !Number.isInteger(maxActiveShells) || maxActiveShells < 0 || maxActiveShells > 100
+    || !Number.isInteger(maxAmmo) || maxAmmo < 0 || maxAmmo > 1000)
     throw Error('Invalid options');
 if (!['match', 'tournament'].includes(cmd)) {
-    console.log('node tools/arena.js match bots/scout.js bots/orbit.js --seed 5 --replay replay.json\nnode tools/arena.js tournament bots/scout.js bots/orbit.js bots/rookie.js --games 10 --seed 100');
+    console.log('node tools/arena.js match bots/scout.js bots/orbit.js --seed 5 [--max-shells 5] [--max-ammo 20] --replay replay.json\nnode tools/arena.js tournament bots/scout.js bots/orbit.js bots/rookie.js --games 10 --seed 100 [--max-shells 5] [--max-ammo 20]');
     process.exit(0);
 }
 if (files.length < 2 || files.length > 4 && cmd === 'match')
     throw Error('Need 2–4 bots for match; 2+ for tournament');
 if (cmd === 'match') {
-    const out = match(files, { seed, maxTicks, record: !!opts.replay });
+    const out = match(files, { seed, maxTicks, maxActiveShells, maxAmmo, record: !!opts.replay });
     if (opts.replay) {
         fs.writeFileSync(opts.replay, JSON.stringify(out.replay));
         delete out.replay;
@@ -45,7 +48,7 @@ else {
     for (let a = 0; a < files.length; a++)
         for (let b = a + 1; b < files.length; b++)
             for (let k = 0; k < games; k++) {
-                let ids = k % 2 ? [b, a] : [a, b], s = (seed + Math.floor(k / 2)) >>> 0, r = match(ids.map(i => files[i]), { seed: s, maxTicks, names: ids.map(i => names[i]) });
+                let ids = k % 2 ? [b, a] : [a, b], s = (seed + Math.floor(k / 2)) >>> 0, r = match(ids.map(i => files[i]), { seed: s, maxTicks, maxActiveShells, maxAmmo, names: ids.map(i => names[i]) });
                 let x = stats[ids[0]], y = stats[ids[1]], v = r.winner === null ? .5 : r.winner === 0 ? 1 : 0, expected = 1 / (1 + 10 ** ((y.elo - x.elo) / 400));
                 x.elo += 24 * (v - expected);
                 y.elo -= 24 * (v - expected);
@@ -64,5 +67,14 @@ else {
     const ranking = stats.sort((a, b) => b.points - a.points || b.elo - a.elo).map(x => ({ ...x, elo: Math.round(x.elo) }));
     console.table(ranking);
     if (opts.out)
-        fs.writeFileSync(opts.out, JSON.stringify({ version: VERSION, seed, games, maxTicks, ranking, results }, null, 2));
+        fs.writeFileSync(opts.out, JSON.stringify({
+            version: VERSION,
+            seed,
+            games,
+            maxTicks,
+            ...(maxActiveShells ? { maxActiveShells } : {}),
+            ...(maxAmmo ? { maxAmmo } : {}),
+            ranking,
+            results
+        }, null, 2));
 }

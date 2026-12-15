@@ -209,7 +209,7 @@ test('recording limit never ends the match or exports a truncated replay', () =>
 });
 
 test('pause, rules, file chooser and config changes cancel automatic starts', () => {
-    for (const id of ['pause','rules','load','reset','mode','seconds','count','slot','lockSeed','seed','speed']) {
+    for (const id of ['pause','rules','load','reset','mode','seconds','maxShells','maxAmmo','count','slot','lockSeed','seed','speed']) {
         const {dom,run} = startBots();
         finishRound(run);
         if (id === 'slot') {
@@ -218,12 +218,12 @@ test('pause, rules, file chooser and config changes cancel automatic starts', ()
             seat.onchange();
         } else if (dom[id].onclick) dom[id].onclick();
         else {
-            dom[id].value = ({mode:'single', seconds:'60', count:'3', seed:'7', speed:'2'})[id];
+            dom[id].value = ({mode:'single', seconds:'60', maxShells:'5', maxAmmo:'20', count:'3', seed:'7', speed:'2'})[id];
             dom[id].onchange();
         }
         run('loop(2000)');
         assert(!run('running'), id);
-        if (['reset','mode','seconds','count','slot'].includes(id))
+        if (['reset','mode','seconds','maxShells','maxAmmo','count','slot'].includes(id))
             assert(run('roundsPlayed === 0 && wins.every(n=>n === 0) && state.tick === 0'), id);
         else
             assert.equal(run('wins.join()'), '0,1', id);
@@ -602,4 +602,96 @@ test('series recording exports all completed rounds, reloads with round switcher
     assert.equal(replayPack.type, 'series');
     assert.equal(replayPack.rounds.length, 2);
     assert(replayPack.rounds[0].deaths.length >= 1);
+});
+
+test('8x, 16x and 32x speeds advance at full rate without hitting a 16-tick frame bottleneck', () => {
+    const html = build();
+    const speedMatch = html.match(/<select id="speed"[^>]*>([\s\S]*?)<\/select>/);
+    const values = [...speedMatch[1].matchAll(/value="(\d+)"/g)].map(m => m[1]);
+    assert.deepEqual(values, ['1', '2', '4', '8', '16', '32']);
+
+    for (const [speed, expectedPerSec] of [['8', 240], ['16', 480], ['32', 960]]) {
+        const { dom, run } = startBots();
+        run('state.maxTicks = 2000; state.walls = state.walls.slice(-4); Object.assign(state.tanks[0], { x: 100, y: 100, angle: 0 }); Object.assign(state.tanks[1], { x: 800, y: 500, angle: Math.PI }); controllers = [{ step: () => ({}) }, { step: () => ({}) }];');
+        dom.speed.value = speed;
+        dom.speed.onchange();
+        run('loop(100); loop(200)');
+        assert(run('state.tick') >= expectedPerSec / 10 - 1, `single frame cap at ${speed}x`);
+        run('for (let i = 2; i <= 10; i++) loop(100 + i * 100); loop(1101)');
+        assert.equal(run('state.tick'), expectedPerSec, `1s rate at ${speed}x`);
+    }
+});
+
+test('maxShells and maxAmmo UI rules combine independently, update HUD, replay and AI batch arena', async () => {
+    const { analyzeSeries } = require('../tools/analyze-series');
+    const { dom, run, load, calls } = startBots();
+    assert.equal(dom.maxShells.value, '0');
+    assert.equal(dom.maxAmmo.value, '0');
+    assert.equal(dom.ruleTag.hidden, true);
+
+    dom.maxShells.value = '5';
+    dom.maxShells.onchange();
+    assert.equal(dom.ruleTag.hidden, false);
+    assert.equal(dom.ruleTag.textContent, '同场≤5');
+    assert.equal(run('state.maxActiveShells'), 5);
+    assert.equal(run('state.maxAmmo'), 0);
+
+    dom.maxAmmo.value = '20';
+    dom.maxAmmo.onchange();
+    assert.equal(dom.ruleTag.textContent, '同场≤5 · 携弹 20');
+    assert.equal(run('state.maxActiveShells'), 5);
+    assert.equal(run('state.maxAmmo'), 20);
+    assert.equal(run('state.tanks[0].ammo'), 20);
+    assert.match(dom.scores.children[0].children[2].textContent, /在场 0\/5 · 余弹 20\/20/);
+
+    // Canvas renders ammo count beside tank name and HUD shows depleted state at 0 ammo.
+    calls.length = 0;
+    run('state.tanks[0].ammo = 0; draw(); updateScores();');
+    assert(calls.some(c => c[0] === 'fillText' && /Scout · 0/.test(c[1])));
+    assert.equal(dom.scores.children[0].children[0].children[2].textContent, '弹药耗尽');
+
+    // Start, finish round, export replay and series, and verify rules survive reload & analysis.
+    dom.start.onclick();
+    run('var savedReplay, savedSeries; download=(name,data)=>{ if (data.type === "series") savedSeries = data; else savedReplay = data; }');
+    finishRound(run);
+    dom.save.onclick();
+    dom.saveSeries.onclick();
+    const rep = JSON.parse(run('JSON.stringify(savedReplay)'));
+    const ser = JSON.parse(run('JSON.stringify(savedSeries)'));
+    assert.equal(rep.maxActiveShells, 5);
+    assert.equal(rep.maxAmmo, 20);
+    assert.equal(ser.rounds[0].maxActiveShells, 5);
+    assert.equal(ser.rounds[0].maxAmmo, 20);
+
+    // Reset UI selectors to unlimited, then load the limited replay and verify rules restore from replay.
+    dom.maxShells.value = '0';
+    dom.maxShells.onchange();
+    dom.maxAmmo.value = '0';
+    dom.maxAmmo.onchange();
+    assert.equal(dom.ruleTag.hidden, true);
+    await load(rep);
+    assert.equal(run('state.maxActiveShells'), 5);
+    assert.equal(run('state.maxAmmo'), 20);
+    assert.equal(dom.ruleTag.textContent, '同场≤5 · 携弹 20');
+    finishRound(run);
+    assert.equal(run('state.tick'), rep.frames.length * 3 - (run('state.tick') % 3 ? 3 - run('state.tick') % 3 : 0));
+
+    // Analyze series under limited rules.
+    const { reportMd, replayPack } = analyzeSeries(ser);
+    assert.match(reportMd, /同场≤5发/);
+    assert.match(reportMd, /携弹上限20发/);
+    assert.equal(replayPack.rounds[0].maxActiveShells, 5);
+    assert.equal(replayPack.rounds[0].maxAmmo, 20);
+
+    // AI batch arena respects selected maxShells & maxAmmo.
+    dom.maxShells.value = '3';
+    dom.maxShells.onchange();
+    dom.maxAmmo.value = '20';
+    dom.maxAmmo.onchange();
+    dom.batchRounds.value = '2';
+    dom.batchRounds.onchange();
+    await dom.batch.onclick();
+    assert.match(dom.batchout.textContent, /同场≤3 · 携弹 20/);
+    assert.equal(run('seriesRounds[0].maxActiveShells'), 3);
+    assert.equal(run('seriesRounds[0].maxAmmo'), 20);
 });

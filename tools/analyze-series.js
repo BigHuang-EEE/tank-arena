@@ -87,7 +87,13 @@ function analyzeSeries(input) {
             skipped++;
             continue;
         }
-        const s = A.create({ seed: rec.seed, players: rec.players, maxTicks: rec.maxTicks });
+        const s = A.create({
+            seed: rec.seed,
+            players: rec.players,
+            maxTicks: rec.maxTicks,
+            maxActiveShells: rec.maxActiveShells || 0,
+            maxAmmo: rec.maxAmmo || 0
+        });
         const bucket = bucketOf(s.cols, s.rows);
         mapDist[bucket]++;
         const roundDeaths = [];
@@ -184,6 +190,8 @@ function analyzeSeries(input) {
             version: A.VERSION,
             seed: s.seed,
             maxTicks: s.maxTicks,
+            ...(s.maxActiveShells ? { maxActiveShells: s.maxActiveShells } : {}),
+            ...(s.maxAmmo ? { maxAmmo: s.maxAmmo } : {}),
             cols: s.cols,
             rows: s.rows,
             width: s.width,
@@ -208,11 +216,18 @@ function analyzeSeries(input) {
     const pct = (a, b) => b ? `${(a * 100 / b).toFixed(1)}%` : '-';
     const avgSec = (totalTicks / publicRounds.length / C.hz).toFixed(1);
 
+    const ruleSets = [...new Set(publicRounds.map(r => {
+        const parts = [];
+        if (r.maxActiveShells) parts.push(`同场≤${r.maxActiveShells}发`);
+        if (r.maxAmmo) parts.push(`携弹上限${r.maxAmmo}发`);
+        return parts.join(' / ') || '无弹药限制';
+    }))];
     const lines = [];
     lines.push(`# Tank Arena 系列赛复盘战报（共 ${publicRounds.length} 局）`);
     lines.push('');
     lines.push(`- 有效对局：**${publicRounds.length} 局**（平局 ${totalDraws} 局${skipped ? `，跳过不完整/旧版 ${skipped} 局` : ''}）`);
     lines.push(`- 场均时长：**${avgSec} 秒**`);
+    lines.push(`- 弹药规则：**${ruleSets.join('；')}**`);
     lines.push(`- 地图尺寸分布：小图（≤30 格）${mapDist.small} 局 / 中图（31–53 格）${mapDist.medium} 局 / 大图（≥54 格）${mapDist.large} 局`);
     lines.push('');
 

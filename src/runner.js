@@ -25,8 +25,8 @@ function loadBot(file, seed, id) {
             }
         } };
 }
-function match(files, { seed = 1, maxTicks = A.C.maxTicks, record = false, names = files.map(f => require('path').basename(f, '.js')) } = {}) {
-    const state = A.create({ seed, players: names, maxTicks }), bots = files.map((f, i) => loadBot(f, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
+function match(files, { seed = 1, maxTicks = A.C.maxTicks, maxActiveShells = 0, maxAmmo = 0, record = false, names = files.map(f => require('path').basename(f, '.js')) } = {}) {
+    const state = A.create({ seed, players: names, maxTicks, maxActiveShells, maxAmmo }), bots = files.map((f, i) => loadBot(f, (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
     let actions = [], frames = [];
     while (!state.done) {
         if (state.tick % A.C.decisionEvery === 0) {
@@ -36,14 +36,19 @@ function match(files, { seed = 1, maxTicks = A.C.maxTicks, record = false, names
         }
         A.step(state, actions);
     }
-    return { seed, winner: state.winner, reason: state.reason, ticks: state.tick, players: state.tanks.map((t, i) => ({
+    const rules = {
+        ...(maxActiveShells ? { maxActiveShells } : {}),
+        ...(maxAmmo ? { maxAmmo } : {})
+    };
+    return { seed, winner: state.winner, reason: state.reason, ticks: state.tick, ...rules, players: state.tanks.map((t, i) => ({
             name: t.name,
             hp: t.hp,
+            ...(maxAmmo ? { ammo: t.ammo } : {}),
             score: t.score,
             kills: t.kills,
             shots: t.shots,
             hits: t.hits,
             faults: bots[i].faults
-        })), ...(record ? { replay: { version: A.VERSION, seed, maxTicks, players: names, frames } } : {}) };
+        })), ...(record ? { replay: { version: A.VERSION, seed, maxTicks, ...rules, players: names, frames } } : {}) };
 }
 module.exports = { loadBot, match };

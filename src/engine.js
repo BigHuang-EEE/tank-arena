@@ -209,9 +209,13 @@
         const n = v => typeof v === 'number' && Number.isFinite(v) ? clamp(v, -1, 1) : 0;
         return { throttle: n(a.throttle), turn: n(a.turn), fire: a.fire === true };
     }
-    function create({ seed = 1, players = ['A', 'B'], maxTicks = C.maxTicks } = {}) {
+    function create({ seed = 1, players = ['A', 'B'], maxTicks = C.maxTicks, maxActiveShells = 0, maxAmmo = 0 } = {}) {
         if (players.length < 2 || players.length > 4)
             throw Error('2–4 players required');
+        if (!Number.isInteger(maxActiveShells) || maxActiveShells < 0)
+            throw Error('Invalid maxActiveShells');
+        if (!Number.isInteger(maxAmmo) || maxAmmo < 0)
+            throw Error('Invalid maxAmmo');
         const r = rng(seed ^ 0x1234), { walls, centers, width, height, cols, rows } = maze(seed);
         const minGap = Math.max(240, Math.min(width, height) * .42);
         let pool = shuffle([...centers], r), slots = [];
@@ -227,6 +231,8 @@
             seed: seed >>> 0,
             tick: 0,
             maxTicks,
+            maxActiveShells,
+            maxAmmo,
             width,
             height,
             cols,
@@ -240,6 +246,7 @@
                 angle: r() * TAU - Math.PI,
                 hp: 1,
                 cooldown: 0,
+                ammo: maxAmmo > 0 ? maxAmmo : null,
                 skill: null,
                 chainLeft: 0,
                 chainAt: 0,
@@ -289,7 +296,13 @@
             walls: s.walls.map(w => ({ ...w })),
             bullets: s.bullets.map(b => ({ ...b })),
             pickups: s.pickups.map(p => ({ ...p })),
-            constants: { ...C, width, height }
+            constants: {
+                ...C,
+                width,
+                height,
+                maxActiveShells: s.maxActiveShells || null,
+                maxAmmo: s.maxAmmo || null
+            }
         };
     }
     function muzzle(s, t, pad, heading = t.angle) {
@@ -485,10 +498,19 @@
             if (t.cooldown || t.chainLeft)
                 continue;
             let type = t.skill || 'shell';
+            // Active shell cap and total ammo apply only to normal shells; picked-up skills bypass them.
+            if (type === 'shell') {
+                if (typeof t.ammo === 'number' && t.ammo <= 0)
+                    continue;
+                if (s.maxActiveShells > 0 && s.bullets.filter(b => b.owner === t.id && b.type === 'shell').length >= s.maxActiveShells)
+                    continue;
+            }
             const chain = type === 'chain';
             const fired = (type === 'laser' || chain) ? laser(t, chain) : shoot(t, type);
             if (!fired)
                 continue;
+            if (type === 'shell' && typeof t.ammo === 'number')
+                t.ammo--;
             t.skill = null;
             t.cooldown = C.cooldown;
             if (chain) {

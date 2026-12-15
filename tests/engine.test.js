@@ -460,3 +460,93 @@ test('all three AI submission bots run deterministically with zero faults', () =
     assert.deepEqual(a, b);
     assert(a.players.every(p => p.faults === 0));
 });
+
+test('maxActiveShells caps simultaneous normal shells per tank without blocking skills or opponents', () => {
+    const s = A.create({ seed: 5, maxActiveShells: 3 });
+    s.width = 960;
+    s.height = 600;
+    s.walls = [];
+    Object.assign(s.tanks[0], { x: 100, y: 100, angle: 0 });
+    Object.assign(s.tanks[1], { x: 800, y: 500, angle: Math.PI });
+    const obs0 = A.observe(s, 0);
+    assert.equal(obs0.constants.maxActiveShells, 3);
+    assert.equal(obs0.constants.maxAmmo, null);
+    assert.equal(obs0.self.ammo, null);
+    for (let i = 0; i < 60; i++)
+        A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].shots, 3);
+    assert.equal(s.bullets.filter(b => b.owner === 0 && b.type === 'shell').length, 3);
+    // Opponent is unaffected by tank 0's active shell cap.
+    A.step(s, [{ fire: true }, { fire: true }]);
+    assert.equal(s.tanks[0].shots, 3);
+    assert.equal(s.tanks[1].shots, 1);
+    // Picked-up skills bypass the active normal-shell cap.
+    s.tanks[0].skill = 'homing';
+    A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].skill, null);
+    assert.equal(s.tanks[0].shots, 4);
+    assert.equal(s.bullets.filter(b => b.owner === 0 && b.type === 'homing').length, 1);
+    // Once one normal shell disappears, tank 0 can fire another normal shell.
+    const idx = s.bullets.findIndex(b => b.owner === 0 && b.type === 'shell');
+    s.bullets.splice(idx, 1);
+    s.tanks[0].cooldown = 0;
+    A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].shots, 5);
+    assert.equal(s.bullets.filter(b => b.owner === 0 && b.type === 'shell').length, 3);
+});
+
+test('maxAmmo caps total normal shells at 20, skips blocked muzzles and keeps skills playable at 0 ammo', () => {
+    const s = A.create({ seed: 5, maxAmmo: 20 });
+    s.width = 960;
+    s.height = 600;
+    s.walls = [{ x: 118, y: 50, w: 9, h: 100 }];
+    Object.assign(s.tanks[0], { x: 100, y: 100, angle: 0 });
+    Object.assign(s.tanks[1], { x: 800, y: 500, angle: Math.PI });
+    assert.equal(A.observe(s, 0).constants.maxAmmo, 20);
+    assert.equal(A.observe(s, 0).self.ammo, 20);
+    assert.equal(A.observe(s, 0).enemies[0].ammo, 20);
+    // Blocked muzzle does not consume ammo.
+    A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].ammo, 20);
+    assert.equal(s.tanks[0].shots, 0);
+    // Clear wall and fire until ammo is exhausted.
+    s.walls = [];
+    for (let i = 0; i < 250; i++)
+        A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].shots, 20);
+    assert.equal(s.tanks[0].ammo, 0);
+    assert.equal(A.observe(s, 0).self.ammo, 0);
+    // Skills and frag detonation still work with 0 normal ammo and never decrement ammo below 0.
+    s.tanks[0].skill = 'frag';
+    s.tanks[0].cooldown = 0;
+    A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].skill, null);
+    assert.equal(s.tanks[0].ammo, 0);
+    assert.equal(s.tanks[0].shots, 21);
+    for (let i = 0; i < 6; i++)
+        A.step(s, [{}, {}]);
+    A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.bullets.filter(b => b.type === 'shrapnel').length, 8);
+    assert.equal(s.tanks[0].ammo, 0);
+    s.tanks[0].skill = 'laser';
+    s.tanks[0].cooldown = 0;
+    A.step(s, [{ fire: true }, {}]);
+    assert.equal(s.tanks[0].skill, null);
+    assert.equal(s.tanks[0].ammo, 0);
+    assert.equal(s.tanks[0].shots, 22);
+});
+
+test('combined maxActiveShells and maxAmmo replay deterministically in headless runner', () => {
+    const a = match(bots, { seed: 7, maxTicks: 900, maxActiveShells: 3, maxAmmo: 20, record: true });
+    const b = match(bots, { seed: 7, maxTicks: 900, maxActiveShells: 3, maxAmmo: 20, record: true });
+    assert.deepEqual(a, b);
+    assert.equal(a.replay.maxActiveShells, 3);
+    assert.equal(a.replay.maxAmmo, 20);
+    const s = A.create(a.replay);
+    while (!s.done)
+        A.step(s, a.replay.frames[Math.floor(s.tick / C.decisionEvery)]);
+    assert.equal(s.winner, a.winner);
+    assert.equal(s.tick, a.ticks);
+    assert.deepEqual(s.tanks.map(t => t.ammo), a.players.map(p => p.ammo));
+    assert(s.tanks.every(t => t.ammo >= 0 && t.ammo <= 20));
+});
