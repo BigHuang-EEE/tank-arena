@@ -30,6 +30,9 @@ function mount() {
     for (const [, id, val] of html.matchAll(/<input[^>]*\bid="(\w+)"[^>]*\bvalue="([^"]+)"/g)) {
         dom[id].value = val;
     }
+    for (const [, id] of html.matchAll(/<input[^>]*\bid="(\w+)"[^>]*\bchecked\b/g)) {
+        dom[id].checked = true;
+    }
     let seed = 5;
     const world = vm.createContext({
         document,window:{matchMedia:()=>({matches:false}),addEventListener:(key,fn)=>handlers[key]=fn},
@@ -498,6 +501,8 @@ test('reduced motion keeps the final scorch but omits shake and muzzle particles
 test('all four builtin bots including viper are bundled, selectable and shadow-protected', async () => {
     const { dom, run } = mount();
     assert.deepEqual(JSON.parse(run('JSON.stringify([...bots.keys()])')), ['scout', 'orbit', 'rookie', 'viper']);
+    dom.count.value = '2';
+    dom.count.onchange();
     const seats = dom.slots.children.map(row => row.children[1]);
     seats[0].value = 'viper';
     seats[1].value = 'rookie';
@@ -510,4 +515,49 @@ test('all four builtin bots including viper are bundled, selectable and shadow-p
     await dom.botfile.onchange({ target: { files: [{ name: 'viper.js', size: 80, text: async () => 'function createBot(){return{step(){return{}}}}' }] } });
     assert(run('bots.has("viper-custom")'));
     assert.equal(dom.status.textContent, '已导入 viper-custom');
+});
+
+test('mouse steering aims, drives, reverses, yields to keyboard and respects toggle', () => {
+    const { dom, run, handlers } = mount();
+    assert.equal(dom.mouseControl.checked, true);
+    dom.count.value = '2';
+    dom.count.onchange();
+    dom.start.onclick();
+    run('state.walls = []; Object.assign(state.tanks[0], { x: 200, y: 200, angle: 0 });');
+    dom.arena.getBoundingClientRect = () => ({ left: 0, top: 0, width: run('state.width'), height: run('state.height') });
+    // Move pointer ahead and slightly below: should steer clockwise and drive forward
+    dom.arena.onpointermove({ clientX: 340, clientY: 225 });
+    run('tick()');
+    let act = JSON.parse(run('JSON.stringify(actions[0])'));
+    assert(act.turn > 0 && act.turn < 1);
+    assert(act.throttle > 0.5);
+    // Hover close to tank: should stop moving forward while still aiming
+    dom.arena.onpointermove({ clientX: 220, clientY: 215 });
+    run('tick(); tick(); tick()');
+    act = JSON.parse(run('JSON.stringify(actions[0])'));
+    assert.equal(act.throttle, 0);
+    // Right-click reverse while aiming
+    dom.arena.onpointerdown({ button: 2, clientX: 350, clientY: 200 });
+    run('tick(); tick(); tick()');
+    act = JSON.parse(run('JSON.stringify(actions[0])'));
+    assert(act.throttle < 0);
+    handlers.pointerup({ button: 2 });
+    // Keyboard movement immediately takes over and disables mouse steering until mouse moves again
+    press(handlers, 'a');
+    run('tick(); tick(); tick()');
+    act = JSON.parse(run('JSON.stringify(actions[0])'));
+    assert.equal(act.turn, -1);
+    handlers.keyup({ key: 'a' });
+    run('tick(); tick(); tick()');
+    act = JSON.parse(run('JSON.stringify(actions[0])'));
+    assert.equal(act.turn, 0);
+    assert.equal(act.throttle, 0);
+    // Unchecking mouseControl disables steering completely
+    dom.mouseControl.checked = false;
+    dom.mouseControl.onchange();
+    dom.arena.onpointermove({ clientX: 400, clientY: 300 });
+    run('tick(); tick(); tick()');
+    act = JSON.parse(run('JSON.stringify(actions[0])'));
+    assert.equal(act.turn, 0);
+    assert.equal(act.throttle, 0);
 });

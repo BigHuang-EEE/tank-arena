@@ -192,7 +192,7 @@ test('seeded spawn windows include boundaries, skip full arena and resume on sch
     for (let seed = 0; seed < 2000; seed++) {
         const s = A.create({ seed, maxTicks: 6000 });
         assert.equal(s.pickups.length, 0);
-        assert(s.nextPickup >= 300 && s.nextPickup <= 450);
+        assert(s.nextPickup >= 240 && s.nextPickup <= 390);
         first.add(s.nextPickup);
         for (let i = 0; i < 4; i++) {
             if (i === 3)
@@ -207,11 +207,11 @@ test('seeded spawn windows include boundaries, skip full arena and resume on sch
             if (i === 2)
                 assert.deepEqual(s.pickups, before);
             const gap = s.nextPickup - due;
-            assert(gap >= 450 && gap <= 750);
+            assert(gap >= 360 && gap <= 600);
             gaps.add(gap);
         }
     }
-    assert(first.has(300) && first.has(450) && gaps.has(450) && gaps.has(750));
+    assert(first.has(240) && first.has(390) && gaps.has(360) && gaps.has(600));
 });
 test('continuous fire exceeds five simultaneous shells while respecting cooldown and TTL', () => {
     const s = open();

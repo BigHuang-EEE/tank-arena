@@ -63,6 +63,7 @@ canvas{display:block;width:min(100%,calc(var(--mw,960) * 1px),calc(min(68vh,640p
 #seek{flex:1;height:24px;accent-color:var(--ink);margin:0;padding:0;cursor:pointer}
 #replayTime{font:12px var(--mono)}
 .keys{flex-wrap:wrap;gap:8px 20px;margin-top:14px;color:var(--muted);font-size:12px}
+.mouse-opt{display:inline-flex;align-items:center;gap:5px;color:var(--ink);cursor:pointer;user-select:none}
 kbd{display:inline-block;min-width:21px;padding:3px 5px;border:1px solid var(--border);border-radius:3px;background:#fff;color:var(--ink);font:600 11px var(--mono);text-align:center}
 #winner{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
 

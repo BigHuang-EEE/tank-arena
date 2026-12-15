@@ -11,7 +11,9 @@ const dualKeys = [
 let bindings = [], replayIndex = null;
 const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 1024;
 let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
-let mouseDown = false, state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
+let mouseDown = false, mouseRight = false, mouseActive = false, mousePos = null, lastMouseClient = null;
+let state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
+const mouseSteerEnabled = () => bindings[0] === singleKeys && $('mouseControl')?.checked !== false;
 const inSeries = () => !replay && $('mode').value !== 'single';
 const champion = () => ($('mode').value === 'first5' && wins.some(n => n >= 5)) || ($('mode').value === 'arena66' && roundsPlayed >= 66);
 const arenaWidth = () => state?.width || C.width;
@@ -48,7 +50,7 @@ function selected() {
 }
 function makeBot(k, seed, i, controls) {
     if (k === 'human')
-        return { step: () => human(controls) };
+        return { step: o => human(controls, o) };
     let source = bots.get(k);
     if (!source)
         throw Error('Unknown bot');
@@ -59,11 +61,25 @@ function makeBot(k, seed, i, controls) {
         throw Error('Missing createBot().step()');
     return b;
 }
-function human(controls) {
+function human(controls, o) {
     const down = names => names.some(key => keys.has(key));
+    let turn = down(controls.right) - down(controls.left);
+    let throttle = down(controls.up) - down(controls.down);
+    if (!turn && !throttle && controls === singleKeys && mouseActive && mousePos && mouseSteerEnabled() && o?.self) {
+        const dx = mousePos.x - o.self.x, dy = mousePos.y - o.self.y, d = Math.hypot(dx, dy);
+        const err = A.angle(Math.atan2(dy, dx) - o.self.angle);
+        const maxTurn = C.turn * C.decisionEvery / C.hz;
+        turn = d > 10 ? A.clamp(err / maxTurn, -1, 1) : 0;
+        if (mouseRight)
+            throttle = -.85;
+        else if (d <= 34 || Math.abs(err) > 1.15)
+            throttle = 0;
+        else
+            throttle = A.clamp((d - 34) / 56, .25, 1) * Math.max(.2, Math.cos(err));
+    }
     return {
-        turn: down(controls.right) - down(controls.left),
-        throttle: down(controls.up) - down(controls.down),
+        turn,
+        throttle,
         fire: fireTaps.delete(controls) || down(controls.fire) || (controls === singleKeys && mouseDown)
     };
 }
@@ -317,6 +333,28 @@ function drawSpawnBeacons(view) {
     }
     ctx.restore();
 }
+function drawMouseReticle(view) {
+    if (replay || !running || view.done || !mouseActive || !mousePos || !mouseSteerEnabled()) return;
+    const ks = selected(), seat = ks.indexOf('human');
+    if (seat < 0 || !view.tanks[seat]?.alive) return;
+    const { x, y } = mousePos;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = 'rgba(24,24,27,.45)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.moveTo(-11, 0); ctx.lineTo(-5, 0);
+    ctx.moveTo(5, 0); ctx.lineTo(11, 0);
+    ctx.moveTo(0, -11); ctx.lineTo(0, -5);
+    ctx.moveTo(0, 5); ctx.lineTo(0, 11);
+    ctx.stroke();
+    ctx.fillStyle = colors[seat];
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
 function draw(alpha = 1) {
     if (!state) return;
     const W = arenaWidth(), H = arenaHeight();
@@ -343,6 +381,7 @@ function draw(alpha = 1) {
     for (const p of view.pickups) effects.pickup(p);
     for (const b of view.bullets) effects.bullet(b);
     drawSpawnBeacons(view);
+    drawMouseReticle(view);
     for (const t of view.tanks) {
         if (!t.alive) continue;
         effects.tank(t);
@@ -522,7 +561,21 @@ function clearInput() {
     keys.clear();
     fireTaps.clear();
     mouseDown = false;
+    mouseRight = false;
+    mouseActive = false;
 }
+function pointerToArena(e) {
+    const rect = canvas.getBoundingClientRect?.();
+    if (!rect || !rect.width || !rect.height) return null;
+    return {
+        x: A.clamp((e.clientX - rect.left) * arenaWidth() / rect.width, 0, arenaWidth()),
+        y: A.clamp((e.clientY - rect.top) * arenaHeight() / rect.height, 0, arenaHeight())
+    };
+}
+if ($('mouseControl')) $('mouseControl').onchange = () => {
+    if (!$('mouseControl').checked) mouseActive = mouseRight = false;
+    if (running) canvas.focus({ preventScroll: true });
+};
 function toggleSound() {
     const muted = sound.toggle();
     $('mute').setAttribute('aria-pressed', String(muted));
@@ -547,6 +600,8 @@ window.addEventListener('keydown', e => {
     for (const controls of bindings) {
         if (!Object.values(controls).some(names => names.includes(k))) continue;
         keys.add(k);
+        if (controls === singleKeys && !controls.fire.includes(k))
+            mouseActive = false;
         if (controls.fire.includes(k) && !e.repeat && running)
             fireTaps.add(controls);
         e.preventDefault();
@@ -556,16 +611,44 @@ window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', clearInput);
 canvas.onpointerleave = () => {
     mouseDown = false;
+    mouseRight = false;
+    mouseActive = false;
+};
+canvas.onpointermove = e => {
+    const pos = pointerToArena(e);
+    if (!pos) return;
+    mousePos = pos;
+    if (mouseSteerEnabled()) {
+        if (!lastMouseClient || Math.hypot(e.clientX - lastMouseClient.x, e.clientY - lastMouseClient.y) >= 4) {
+            mouseActive = true;
+            lastMouseClient = { x: e.clientX, y: e.clientY };
+        }
+    }
 };
 canvas.onpointerdown = e => {
+    const pos = pointerToArena(e);
+    if (pos) mousePos = pos;
     if (e.button === 0) {
         mouseDown = bindings[0] === singleKeys;
         if (mouseDown && running) fireTaps.add(singleKeys);
         canvas.focus({ preventScroll: true });
+    } else if (e.button === 2 && mouseSteerEnabled()) {
+        mouseRight = true;
+        mouseActive = true;
+        canvas.focus({ preventScroll: true });
     }
 };
-window.addEventListener('pointerup', () => mouseDown = false);
-window.addEventListener('pointercancel', () => mouseDown = false);
+canvas.oncontextmenu = e => {
+    if (mouseSteerEnabled()) e.preventDefault();
+};
+window.addEventListener('pointerup', e => {
+    if (!e || e.button === 0) mouseDown = false;
+    if (!e || e.button === 2) mouseRight = false;
+});
+window.addEventListener('pointercancel', () => {
+    mouseDown = false;
+    mouseRight = false;
+});
 $('speed').onchange = () => {
     cancelNextRound();
     canvas.focus({ preventScroll: true });

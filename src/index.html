@@ -58,8 +58,9 @@
     </div>
     <p id="winner" role="status"></p>
     <div class="keys" id="soloKeys">
-      <span><kbd>W A S D</kbd> 或 <kbd>↑ ← ↓ →</kbd> 驾驶</span>
-      <span><kbd>Space</kbd> 或左键 发射</span>
+      <span><kbd>W A S D</kbd> / <kbd>↑ ← ↓ →</kbd> 驾驶</span>
+      <span><kbd>Space</kbd> / 左键 发射　右键倒车</span>
+      <label class="mouse-opt"><input type="checkbox" id="mouseControl" checked>鼠标操控</label>
       <span><kbd>P</kbd> 暂停　<kbd>R</kbd> 新局　<kbd>M</kbd> 音效</span>
     </div>
     <div class="keys" id="duoKeys" hidden>
@@ -125,12 +126,12 @@
 
 <dialog id="guide" aria-labelledby="guide-title">
   <form method="dialog"><h2 id="guide-title">玩法说明</h2><button>关闭</button></form>
-  <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
+  <p>使用 WASD 或方向键驾驶，空格或在场内单击左键发射。单人模式下默认开启「鼠标操控」：在画布内移动鼠标引导转向与前进，光标贴近车身可原地瞄准，右键倒车；随时按键盘方向键即可无缝接管。炮管随车身转动。每局一条命，最后存活者获胜，同时出局或超时剩余多人判平。</p>
   <p>选择两个玩家席位即可同屏对战。玩家 1 用 WASD 驾驶，空格或 Q 发射。玩家 2 用方向键驾驶，回车或斜杠键 / 发射。</p>
   <p>按 P 暂停或继续，R 立即开新局，M 开关音效。在输入框或下拉框中操作时快捷键暂停响应。</p>
   <p>每局由地图种子随机生成不同尺寸与复杂度的连通迷宫，涵盖小型紧凑巷战（5×4 起）到大型复杂迷宫（最大 12×8）。</p>
   <p>默认四方混战、无限连战与不限时。也可切换 66 局擂台、抢 5 胜或单局，或在右侧「AI 擂台」运行多场（默认 66 场）纯 AI 换位评测。不限时配置下，AI 擂台每局限时 90 秒。</p>
-  <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 10–15 秒后出现首个技能球，拾取后下一次发射会消耗技能。</p>
+  <p>普通弹每 0.30 秒可发射一次，在场数量不限。反弹可能击中自己。开局 8–13 秒后出现首个技能球（此后每 12–20 秒尝试刷新），拾取后下一次发射会消耗技能。</p>
   <p><b class="laser">激光炮</b>　沿红色虚线瞬发，遇墙停止。</p>
   <p><b class="chain">连环激光炮</b>　连续三次，紫色虚线显示当前弹道，最多反射两次。发射中可以转向。</p>
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
