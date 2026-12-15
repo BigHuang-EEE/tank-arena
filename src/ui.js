@@ -9,8 +9,8 @@ const dualKeys = [
     { up: ['arrowup'], down: ['arrowdown'], left: ['arrowleft'], right: ['arrowright'], fire: ['enter', '/'] }
 ];
 let bindings = [], replayIndex = null;
-const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 1024;
-let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null;
+const roundDelay = 1500, maxReplayFrames = 18000, maxReplayBytes = 8 * 1024 * 1024, maxSeriesBytes = 32 * 1024 * 1024;
+let roundsPlayed = 0, wins = [], nextRoundAt = null, lastReplay = null, seriesRounds = [], seriesMode = 'endless', loadedSeries = null;
 let mouseDown = false, mouseRight = false, mouseActive = false, mousePos = null, lastMouseClient = null;
 let state, controllers = [], actions = [], running = false, started = false, last = 0, acc = 0, frames = [], replay = null, initial = null, logs = [], choices = ['human', 'scout', 'orbit', 'viper'], faults = [];
 const mouseSteerEnabled = () => bindings[0] === singleKeys && $('mouseControl')?.checked !== false;
@@ -93,9 +93,37 @@ function freshSeed() {
     crypto.getRandomValues(n);
     $('seed').value = n[0];
 }
+function syncSeriesLabel() {
+    if (!$('saveSeries')) return;
+    const n = seriesRounds.length;
+    $('saveSeries').textContent = n ? `导出系列赛 (${n})` : '导出系列赛';
+}
+function recordSeriesRound(s, names, recFrames, modeName) {
+    seriesMode = modeName;
+    seriesRounds.push({
+        round: seriesRounds.length + 1,
+        version: A.VERSION,
+        seed: s.seed,
+        maxTicks: s.maxTicks,
+        cols: s.cols,
+        rows: s.rows,
+        width: s.width,
+        height: s.height,
+        players: [...names],
+        winner: s.winner,
+        winnerName: s.winner === null ? null : s.tanks[s.winner].name,
+        reason: s.reason,
+        ticks: s.tick,
+        frames: recFrames ? recFrames.slice() : null
+    });
+    syncSeriesLabel();
+}
 function resetSeries() {
     roundsPlayed = 0;
     wins = selected().map(() => 0);
+    seriesRounds = [];
+    seriesMode = $('mode').value;
+    syncSeriesLabel();
     safeSetup();
 }
 function configurePlayers(ks) {
@@ -133,6 +161,13 @@ function setup(rep = null, index = null) {
     clearInput();
     replay = rep;
     replayIndex = index;
+    if (!rep) {
+        loadedSeries = null;
+        if ($('seriesRound')) {
+            $('seriesRound').hidden = true;
+            $('seriesRound').replaceChildren();
+        }
+    }
     $('replayProgress').hidden = !rep;
     const ks = rep ? [] : selected();
     const players = configurePlayers(ks);
@@ -204,6 +239,8 @@ function tick() {
     }
     if (state.done) {
         lastReplay = replay || { ...initial, frames };
+        if (!replay)
+            recordSeriesRound(state, initial.players, frames, $('mode').value);
         if (inSeries()) {
             roundsPlayed++;
             if (state.winner !== null)
@@ -228,7 +265,7 @@ function showResult() {
     const result = resultText();
     $('winner').textContent = result;
     $('status').textContent = nextRoundAt !== null ? `${result}，即将开始下一局`
-        : inSeries() && champion() ? '系列赛结束' : '比赛结束';
+        : inSeries() && champion() ? '系列赛结束（可点击「导出系列赛」保存全量数据）' : '比赛结束';
     log(result);
 }
 function log(s) {
@@ -467,6 +504,8 @@ function start() {
     if (champion()) {
         wins.fill(0);
         roundsPlayed = 0;
+        seriesRounds = [];
+        syncSeriesLabel();
     }
     if (!$('lockSeed').checked)
         freshSeed();
@@ -701,6 +740,22 @@ $('save').onclick = () => {
     }
     download('tank-replay-' + lastReplay.seed + '.json', lastReplay);
 };
+if ($('saveSeries')) $('saveSeries').onclick = () => {
+    if (!seriesRounds.length) {
+        $('status').textContent = '暂无已完成的对局可导出系列赛';
+        return;
+    }
+    const payload = {
+        type: 'series',
+        version: A.VERSION,
+        mode: seriesMode,
+        exportedAt: new Date().toISOString(),
+        roundsCount: seriesRounds.length,
+        rounds: seriesRounds
+    };
+    download(`tank-series-${seriesRounds.length}r-${seriesRounds[0].seed}.json`, payload);
+    $('status').textContent = `已导出系列赛（${seriesRounds.length} 局）`;
+};
 $('load').onclick = () => {
     pause();
     $('replayfile').click();
@@ -754,31 +809,74 @@ $('seek').oninput = () => {
     draw();
     updateScores();
 };
+function validateReplayObject(r) {
+    if (r?.version !== A.VERSION)
+        throw Error(`只支持 v${A.VERSION} 回放，旧回放请用原版本打开`);
+    if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 4 || r.players.some(x => typeof x !== 'string')
+        || !Number.isSafeInteger(r.seed) || !Number.isInteger(r.maxTicks) || r.maxTicks < 0 || r.maxTicks > 18000)
+        throw Error('回放格式不正确');
+    const limit = r.maxTicks === 0 ? maxReplayFrames : Math.ceil(r.maxTicks / C.decisionEvery);
+    if (!Array.isArray(r.frames) || r.frames.length > limit
+        || r.frames.some(a => !Array.isArray(a) || a.length !== r.players.length))
+        throw Error('回放格式不正确');
+    return indexReplay(r);
+}
+function playReplayObject(r, index, statusMsg = '正在回放') {
+    if (safeSetup(r, index)) {
+        if (!$('lockSeed').checked)
+            $('seed').value = r.seed;
+        running = true;
+        started = true;
+        $('status').textContent = statusMsg;
+    }
+}
+if ($('seriesRound')) $('seriesRound').onchange = () => {
+    if (!loadedSeries) return;
+    try {
+        const idx = +$('seriesRound').value;
+        const r = loadedSeries[idx];
+        if (!r) return;
+        const index = validateReplayObject(r);
+        playReplayObject(r, index, `正在回放系列赛第 ${r.round ?? idx + 1} 局`);
+    } catch (err) {
+        $('status').textContent = err.message;
+    }
+};
 $('replayfile').onchange = async (e) => {
     pause();
     try {
         let f = e.target.files[0];
         if (!f)
             return;
-        if (f.size > maxReplayBytes)
-            throw Error('回放文件超过 8 MiB');
+        const allowSeriesSize = /series|replays/i.test(f.name || '');
+        if (f.size > (allowSeriesSize ? maxSeriesBytes : maxReplayBytes))
+            throw Error(allowSeriesSize ? '系列赛文件超过 32 MiB' : '回放文件超过 8 MiB');
         let r = JSON.parse(await f.text());
-        if (r?.version !== A.VERSION)
-            throw Error(`只支持 v${A.VERSION} 回放，旧回放请用原版本打开`);
-        if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 4 || r.players.some(x => typeof x !== 'string')
-            || !Number.isSafeInteger(r.seed) || !Number.isInteger(r.maxTicks) || r.maxTicks < 0 || r.maxTicks > 18000)
-            throw Error('回放格式不正确');
-        const limit = r.maxTicks === 0 ? maxReplayFrames : Math.ceil(r.maxTicks / C.decisionEvery);
-        if (!Array.isArray(r.frames) || r.frames.length > limit
-            || r.frames.some(a => !Array.isArray(a) || a.length !== r.players.length))
-            throw Error('回放格式不正确');
-        const index = indexReplay(r);
-        if (safeSetup(r, index)) {
-            if (!$('lockSeed').checked)
-                $('seed').value = r.seed;
-            running = true;
-            started = true;
-            $('status').textContent = '正在回放';
+        if (r?.type === 'series') {
+            if (r.version !== A.VERSION)
+                throw Error(`只支持 v${A.VERSION} 系列赛回放，旧回放请用原版本打开`);
+            const playable = Array.isArray(r.rounds) ? r.rounds.filter(item => Array.isArray(item?.frames)) : [];
+            if (!playable.length)
+                throw Error('系列赛文件中没有可播放的对局帧');
+            const firstIndex = validateReplayObject(playable[0]);
+            loadedSeries = playable;
+            if ($('seriesRound')) {
+                $('seriesRound').replaceChildren();
+                playable.forEach((item, i) => {
+                    const who = item.winnerName ? `${item.winnerName} 胜` : '平局';
+                    const size = item.cols && item.rows ? ` · ${item.cols}×${item.rows}` : '';
+                    $('seriesRound').add(new Option(`第 ${item.round ?? i + 1} 局 · ${who}${size}`, String(i)));
+                });
+                $('seriesRound').value = '0';
+                $('seriesRound').hidden = false;
+            }
+            playReplayObject(playable[0], firstIndex, `正在回放系列赛第 ${playable[0].round ?? 1} 局（共 ${playable.length} 局）`);
+        } else {
+            if (f.size > maxReplayBytes)
+                throw Error('回放文件超过 8 MiB');
+            loadedSeries = null;
+            const index = validateReplayObject(r);
+            playReplayObject(r, index, '正在回放');
         }
     }
     catch (err) {
@@ -803,20 +901,27 @@ $('batch').onclick = async () => {
     const note = seconds ? '' : `不限时配置下，擂台每局限时 ${limit / C.hz} 秒。\n`;
     batchRunning = true;
     batchStop = false;
+    seriesRounds = [];
+    seriesMode = 'batch';
+    syncSeriesLabel();
     let stats = ks.map(k => ({ name: label(k), wins: 0, draws: 0 }));
     let done = 0;
     try {
         for (let k = 0; k < rounds; k++) {
             if (batchStop) break;
             $('batch').textContent = `停止擂台 (${k + 1}/${rounds})`;
-            let seed = (base + Math.floor(k / ks.length)) >>> 0, ids = ks.map((_, i) => (i + k) % ks.length), s = A.create({ seed, players: ids.map(i => label(ks[i])), maxTicks: limit }), b = ids.map((id, i) => makeBot(ks[id], (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
-            let ac = [];
+            let seed = (base + Math.floor(k / ks.length)) >>> 0, ids = ks.map((_, i) => (i + k) % ks.length), names = ids.map(i => label(ks[i])), s = A.create({ seed, players: names, maxTicks: limit }), b = ids.map((id, i) => makeBot(ks[id], (seed ^ Math.imul(i + 1, 0x9E3779B9)) >>> 0, i));
+            let ac = [], rec = [];
             while (!s.done) {
-                if (s.tick % C.decisionEvery === 0)
+                if (s.tick % C.decisionEvery === 0) {
                     ac = b.map((x, i) => s.tanks[i].alive ? A.clean(x.step(A.observe(s, i))) : {});
+                    if (rec && rec.length === maxReplayFrames) rec = null;
+                    rec?.push(ac.map(A.clean));
+                }
                 A.step(s, ac);
             }
             done = k + 1;
+            recordSeriesRound(s, names, rec, 'batch');
             if (s.winner === null)
                 stats.forEach(x => x.draws++);
             else

@@ -46,12 +46,17 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>
         导出回放
       </button>
+      <button id="saveSeries" title="导出本轮系列赛全部已完成对局（用于赛后复盘分析）">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v12H4zM8 2v4m4-4v4M7 10h6M7 13h4"/></svg>
+        导出系列赛
+      </button>
       <button id="load">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2M6 6l4-4 4 4M3 12v5h14v-5"/></svg>
         载入回放
       </button>
     </div>
     <div id="replayProgress" hidden>
+      <select id="seriesRound" aria-label="选择系列赛局数" hidden></select>
       <label for="seek">回放</label>
       <input id="seek" type="range" min="0" step="1" value="0" aria-label="跳转到回放决策帧">
       <output id="replayTime" for="seek"></output>
@@ -137,7 +142,7 @@
   <p><b class="homing">追踪炮弹</b>　发射 0.3 秒后开始追踪最近的对手。</p>
   <p><b class="scatter">扇形霰弹</b>　一次扇形齐射五枚小弹，受墙阻挡的方向无法发射。</p>
   <p><b class="frag">爆裂弹</b>　发射 0.2 秒后再次发射即可引爆，长按会尽早引爆。两秒后自动引爆，八向破片可直接击中自己。</p>
-  <p>导出回放可保存最近结束的一局。不限时局超过 30 分钟仍可继续比赛，但无法导出。仅支持 v6 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
+  <p>导出回放可保存最近结束的一局；点击「导出系列赛」可保存当前连战 / 66 局擂台或 AI 擂台的全部已完成对局，用于赛后数据分析或通过「载入回放」选局重播。仅支持 v6 回放，拖动进度条可暂停并跳转，播放结束后自动停止。</p>
   <p class="muted">内置 Bot 是示例策略。只导入可信代码，浏览器不提供安全隔离。正式评测使用 CLI。</p>
 </dialog>
 <input type="file" id="replayfile" accept=".json" hidden>

@@ -59,8 +59,9 @@ select {
 canvas{display:block;width:min(100%,calc(var(--mw,960) * 1px),calc(min(68vh,640px) * var(--mw,960) / var(--mh,600)));aspect-ratio:var(--mw,960)/var(--mh,600);height:auto;background:#fff;border:1px solid #181818;border-radius:2px;touch-action:none}
 .controls{margin-top:12px;flex-wrap:wrap}
 #save{margin-left:auto}
-#replayProgress{display:flex;gap:12px;align-items:center;margin-top:10px}
-#seek{flex:1;height:24px;accent-color:var(--ink);margin:0;padding:0;cursor:pointer}
+#replayProgress{display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap}
+#seriesRound{height:28px;max-width:220px;font-size:12px}
+#seek{flex:1;min-width:140px;height:24px;accent-color:var(--ink);margin:0;padding:0;cursor:pointer}
 #replayTime{font:12px var(--mono)}
 .keys{flex-wrap:wrap;gap:8px 20px;margin-top:14px;color:var(--muted);font-size:12px}
 .mouse-opt{display:inline-flex;align-items:center;gap:5px;color:var(--ink);cursor:pointer;user-select:none}

@@ -25,7 +25,7 @@ function mount() {
     for (const [, id, options] of html.matchAll(/<select id="(\w+)"[^>]*>([\s\S]*?)<\/select>/g)) {
         const entries = [...options.matchAll(/<option[^>]+>/g)].map(m => m[0]);
         const option = entries.find(s => s.includes('selected')) || entries[0];
-        dom[id].value = option.match(/value="([^"]+)"/)[1];
+        if (option) dom[id].value = option.match(/value="([^"]+)"/)[1];
     }
     for (const [, id, val] of html.matchAll(/<input[^>]*\bid="(\w+)"[^>]*\bvalue="([^"]+)"/g)) {
         dom[id].value = val;
@@ -560,4 +560,44 @@ test('mouse steering aims, drives, reverses, yields to keyboard and respects tog
     act = JSON.parse(run('JSON.stringify(actions[0])'));
     assert.equal(act.turn, 0);
     assert.equal(act.throttle, 0);
+});
+
+test('series recording exports all completed rounds, reloads with round switcher, and analyzes cleanly', async () => {
+    const { analyzeSeries } = require('../tools/analyze-series');
+    const { dom, run } = startBots();
+    run('var savedSeries; download=(name,data)=>{savedSeries={name,data}}');
+    finishRound(run);
+    run('loop(1600)');
+    finishRound(run);
+    assert.match(dom.saveSeries.textContent, /\(2\)/);
+    dom.saveSeries.onclick();
+    const exported = JSON.parse(run('JSON.stringify(savedSeries)'));
+    assert.match(exported.name, /^tank-series-2r-/);
+    assert.equal(exported.data.type, 'series');
+    assert.equal(exported.data.version, 6);
+    assert.equal(exported.data.roundsCount, 2);
+    assert.equal(exported.data.rounds.length, 2);
+
+    // Reload series file via replay file picker and switch rounds
+    await dom.replayfile.onchange({
+        target: { files: [{ name: exported.name, size: 1024, text: async () => JSON.stringify(exported.data) }] }
+    });
+    assert(!dom.seriesRound.hidden);
+    assert.equal(dom.seriesRound.value, '0');
+    assert.match(dom.status.textContent, /第 1 局/);
+    dom.seriesRound.value = '1';
+    dom.seriesRound.onchange();
+    assert.match(dom.status.textContent, /第 2 局/);
+
+    // Analyze exported series with tools/analyze-series.js
+    const { ranking, reportMd, replayPack } = analyzeSeries(exported.data);
+    assert.equal(ranking.length, 2);
+    assert.equal(ranking[0].name, 'Orbit');
+    assert.equal(ranking[0].wins, 2);
+    assert.match(reportMd, /总排行榜/);
+    assert.match(reportMd, /击杀克制矩阵/);
+    assert.match(reportMd, /分地图尺寸胜率/);
+    assert.equal(replayPack.type, 'series');
+    assert.equal(replayPack.rounds.length, 2);
+    assert(replayPack.rounds[0].deaths.length >= 1);
 });
